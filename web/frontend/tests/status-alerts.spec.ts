@@ -102,6 +102,49 @@ function rule(enabled = true): AlertRule {
     enabled, webhook_url: '', created_at: '2030-01-01T00:00:00Z', firing_count: 0 };
 }
 
+test('alert pagination, event summaries and form feedback follow the selected language', async ({ page }) => {
+  const errors = await setup(page);
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/api/alerts/events/page') {
+      if (url.searchParams.has('cursor')) return route.fulfill({ json: { events: [] } });
+      return route.fulfill({ json: {
+        events: [{
+          id: 1, rule_id: 'cpu-rule', rule_name: 'CPU guard', metric: 'cpu', server_id: 'host',
+          server_name: 'Host', value: 95, comparator: '>', threshold: 90, duration_seconds: 60,
+          message: 'Engine summary', started_at: '2030-01-01T00:00:00Z', resolved_at: null,
+        }],
+        next_cursor: 'second-page',
+      } });
+    }
+    if (url.pathname === '/api/alerts/summary') return route.fulfill({ json: { active: 1 } });
+    if (url.pathname === '/api/alerts/test') return route.fulfill({ status: 400, json: { error: 'invalid webhook URL' } });
+    return route.fulfill({ json: [] });
+  });
+
+  await page.goto('/alerts');
+  await expect(page.getByText('CPU usage 95.0%, above 90% for 1m')).toBeVisible();
+  await expect(page.getByText('1 event', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '切换到中文' }).click();
+  await expect(page.getByRole('heading', { name: '告警中心' })).toBeVisible();
+  await expect(page.getByText('CPU 使用率 95.0%，高于 90% 持续 1 分钟')).toBeVisible();
+  await expect(page.getByText('第 1 页', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '下一页' }).click();
+  await expect(page.getByText('第 2 页', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '上一页' }).click();
+  await expect(page.getByText('第 1 页', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: /新建规则/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('button', { name: /取\s*消/ })).toBeVisible();
+  await dialog.getByRole('button', { name: /保\s*存/ }).click();
+  await expect(dialog.getByText('请输入规则名称')).toBeVisible();
+  await dialog.getByLabel('Webhook 地址（可选）').fill('invalid');
+  await dialog.getByRole('button', { name: '发送测试' }).click();
+  await expect(page.getByText('Webhook 地址无效或不允许访问，请检查地址。')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('an old alert poll cannot overwrite a saved toggle and repeated clicks cannot race writes', async ({ page }) => {
   const errors = await setup(page);
   await page.clock.install();

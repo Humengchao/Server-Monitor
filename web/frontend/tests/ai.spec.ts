@@ -90,7 +90,7 @@ test('a task needs one owned server and submits immediately once without a plann
   const start = page.getByRole('button', { name: 'Start task', exact: true });
   await expect(start).toBeDisabled();
   await page.getByRole('combobox', { name: 'Target server', exact: true }).click();
-  await page.getByTitle('Production web', { exact: true }).click();
+  await page.locator('.ant-select-dropdown').getByTitle('Production web', { exact: true }).click();
   await expect(page.getByText('Your task, monitoring data and command results from Production web will be sent to My DeepSeek.', { exact: true })).toBeVisible();
   state.holdCreate = true;
   await start.click();

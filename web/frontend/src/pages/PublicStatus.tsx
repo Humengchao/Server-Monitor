@@ -329,7 +329,7 @@ export default function PublicStatus() {
       </main>
 
       <footer className="glass-footer github-footer">
-        <a href="https://github.com/Humengchao" target="_blank" rel="noreferrer" aria-label="Humengchao on GitHub">
+        <a href="https://github.com/Humengchao" target="_blank" rel="noreferrer" aria-label={t('probe.githubProfile')}>
           <GithubOutlined />
           <span>github.com/Humengchao</span>
         </a>

@@ -1,6 +1,6 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
-import './i18n';
+import i18n from './i18n';
 import App from './App';
 import './index.css';
 
@@ -19,7 +19,7 @@ class ErrorBoundary extends React.Component<
     if (this.state.error) {
       return (
         <div style={{ padding: 40, color: 'red', fontFamily: 'monospace' }}>
-          <h1>App Error</h1>
+          <h1>{i18n.t('app.error')}</h1>
           <pre>{this.state.error.message}</pre>
           <pre style={{ marginTop: 16, whiteSpace: 'pre-wrap' }}>
             {this.state.error.stack}

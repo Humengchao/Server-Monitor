@@ -141,6 +141,6 @@ test('an alert rule can send to several saved channels', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Notification channels', { exact: true }).click(); await page.getByTitle('Ops Email', { exact: true }).click();
   await dialog.getByLabel('Rule name', { exact: true }).click();
-  await dialog.getByRole('button', { name: 'OK', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => submitted?.channel_ids).toEqual(['c1', 'c2']); expect(errors).toEqual([]);
 });

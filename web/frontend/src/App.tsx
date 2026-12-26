@@ -4,6 +4,7 @@ import type { LoaderFunctionArgs } from 'react-router-dom';
 import { ConfigProvider, App as AntApp, Spin, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
+import 'dayjs/locale/zh-cn';
 import i18n from './i18n';
 import AppLayout from './components/Layout';
 import { authApi } from './api/auth';

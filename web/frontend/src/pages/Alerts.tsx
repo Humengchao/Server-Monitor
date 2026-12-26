@@ -1,4 +1,4 @@
-import { apiError } from '../utils/apiError';
+import { isAxiosError } from 'axios';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, App, Button, Card, Col, Empty, Form, Input, InputNumber, Modal, Row, Segmented, Select,
@@ -40,8 +40,6 @@ interface RuleFormValues {
   webhook_url?: string;
   channel_ids?: string[];
 }
-
-/** Reads the human-readable error the API returns, falling back to a label. */
 
 function formatDuration(seconds: number, t: Translate): string {
   if (seconds < 60) return t('alerts.durationSeconds', { count: seconds });
@@ -141,7 +139,7 @@ export default function Alerts() {
       setLoadError(false);
     } catch {
       if (!mountedRef.current || controller.signal.aborted || requestRef.current !== controller) return;
-      if (showLoading) message.error(t('alerts.loadFailed'));
+      if (showLoading) message.error(i18n.t('alerts.loadFailed'));
       setLoadError(true);
     } finally {
       if (mountedRef.current && requestRef.current === controller) {
@@ -149,7 +147,7 @@ export default function Alerts() {
         setLoading(false);
       }
     }
-  }, [eventPage, message, t]);
+  }, [eventPage, i18n, message]);
   const loadRef = useRef(load);
   useEffect(() => { loadRef.current = load; }, [load]);
 
@@ -188,9 +186,9 @@ export default function Alerts() {
     const controller = new AbortController();
     notificationsApi.channels(controller.signal)
       .then(response => { if (!controller.signal.aborted) setNotificationChannels(response.data); })
-      .catch(() => { if (!controller.signal.aborted) message.error(t('failed', { ns: 'notifications' })); });
+      .catch(() => { if (!controller.signal.aborted) message.error(i18n.t('failed', { ns: 'notifications' })); });
     return () => controller.abort();
-  }, [modalOpen, message, t]);
+  }, [modalOpen, i18n, message]);
 
   // Rules a reader needs to act on come first: currently firing, then armed,
   // then paused. Creation order buries a firing rule under paused ones.
@@ -249,17 +247,17 @@ export default function Alerts() {
       if (editingRule) {
         await alertsApi.updateRule(editingRule.id, payload);
         if (!mountedRef.current) return;
-        message.success(t('alerts.ruleUpdated'));
+        message.success(i18n.t('alerts.ruleUpdated'));
       } else {
         await alertsApi.createRule(payload);
         if (!mountedRef.current) return;
-        message.success(t('alerts.ruleCreated'));
+        message.success(i18n.t('alerts.ruleCreated'));
       }
       setModalOpen(false);
       setEditingRule(null);
       form.resetFields();
-    } catch (err: unknown) {
-      if (mountedRef.current) message.error(apiError(err, t('alerts.saveFailed')));
+    } catch {
+      if (mountedRef.current) message.error(i18n.t('alerts.saveFailed'));
     } finally {
       finishMutation();
       if (mountedRef.current) setSavingRule(false);
@@ -289,7 +287,7 @@ export default function Alerts() {
     } catch {
       if (mountedRef.current) {
         setRules((prev) => prev.map((r) => (r.id === rule.id ? { ...r, enabled: rule.enabled } : r)));
-        message.error(t('alerts.saveFailed'));
+        message.error(i18n.t('alerts.saveFailed'));
       }
     } finally {
       togglingRef.current.delete(rule.id);
@@ -303,14 +301,15 @@ export default function Alerts() {
       title: t('alerts.deleteRule'),
       content: t('alerts.deleteConfirm', { name: rule.name }),
       okText: t('common.delete'),
+      cancelText: t('common.cancel'),
       okType: 'danger',
       onOk: async () => {
         beginMutation();
         try {
           await alertsApi.deleteRule(rule.id);
-          if (mountedRef.current) message.success(t('alerts.ruleDeleted'));
+          if (mountedRef.current) message.success(i18n.t('alerts.ruleDeleted'));
         } catch {
-          if (mountedRef.current) message.error(t('alerts.deleteFailed'));
+          if (mountedRef.current) message.error(i18n.t('alerts.deleteFailed'));
         } finally {
           finishMutation();
         }
@@ -327,9 +326,10 @@ export default function Alerts() {
     setTesting(true);
     try {
       await alertsApi.testWebhook(url);
-      message.success(t('alerts.webhookSent'));
+      message.success(i18n.t('alerts.webhookSent'));
     } catch (err: unknown) {
-      message.error(apiError(err, t('alerts.webhookFailed')));
+      const invalid = isAxiosError(err) && err.response?.status === 400;
+      message.error(i18n.t(invalid ? 'alerts.webhookInvalid' : 'alerts.webhookFailed'));
     }
     setTesting(false);
   };
@@ -548,12 +548,14 @@ export default function Alerts() {
         open={modalOpen}
         onCancel={() => { if (!savingRule && !testing) { setModalOpen(false); setEditingRule(null); } }}
         onOk={() => form.submit()}
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
         confirmLoading={savingRule}
         width={620}
         destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit} className="alert-form" disabled={savingRule}>
-          <Form.Item name="name" label={t('alerts.ruleName')} rules={[{ required: true }]}>
+          <Form.Item name="name" label={t('alerts.ruleName')} rules={[{ required: true, whitespace: true, message: t('alerts.ruleNameRequired') }]}>
             <Input placeholder={t('alerts.ruleNamePlaceholder')} maxLength={128} />
           </Form.Item>
           <Form.Item name="server_id" label={t('alerts.scope')} tooltip={t('alerts.scopeHint')}>

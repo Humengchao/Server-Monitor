@@ -57,7 +57,7 @@ export default function AIExtensions({ skills, plugins, onChanged, onClose }: { 
   return <Modal open title={<Space><ApiOutlined />{t('extensions')}</Space>} className="ai-extension-modal" width={850} onCancel={() => { if (!busy) onClose(); }} footer={null} destroyOnHidden>
     <Typography.Paragraph type="secondary">{t('extensionsHint')}</Typography.Paragraph>
     <Tabs activeKey={tab} onChange={value => { if (!busy) setTab(value); }} items={[
-      { key: 'skills', label: <Space><BookOutlined />Skills</Space>, children: <>
+      { key: 'skills', label: <Space><BookOutlined />{t('skills')}</Space>, children: <>
         <Typography.Paragraph type="secondary">{t('skillsHint')}</Typography.Paragraph>
         <div className="ai-extension-list">{skills.map(value => <article className="ai-extension-row" key={value.id}><span className="ai-extension-icon"><BookOutlined /></span><div><strong>{value.name}</strong><p>{value.description || t('markdownInstructions')}</p></div><Space><Button size="small" disabled={busy} icon={<EditOutlined />} aria-label={`${t('edit')}: ${value.name}`} onClick={() => editSkill(value)} /><Button size="small" disabled={busy} danger icon={<DeleteOutlined />} aria-label={`${t('remove')}: ${value.name}`} onClick={() => remove(value, 'skills')} /></Space></article>)}</div>
         {!skills.length && !skill && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t('noSkills')} />}
