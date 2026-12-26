@@ -108,14 +108,19 @@ test('initial failure shows unknown totals and retry recovers without a reload',
 });
 
 test('failed background polling marks the retained snapshot and clears on recovery', async ({ page }) => {
+  await page.clock.install();
   const state = await fixture(page);
   await page.goto('/dashboard');
-  await expect(page.locator('.server-card')).toHaveCount(4);
+  const resources = page.getByRole('region', { name: 'Online resources' });
+  const staleBanner = page.getByText('Connection lost — showing last known data');
+  await expect(resources).toContainText('30.0 GB / 40.0 GB');
   state.fail = true;
-  await expect(page.getByText('Connection lost — showing last known data')).toBeVisible({ timeout: 15000 });
-  await expect(page.getByRole('region', { name: 'Online resources' })).toContainText('30.0 GB / 40.0 GB');
+  await page.clock.fastForward(12000);
+  await expect(staleBanner).toBeVisible();
+  await expect(resources).toContainText('30.0 GB / 40.0 GB');
   state.fail = false;
-  await expect(page.getByText('Connection lost — showing last known data')).not.toBeVisible({ timeout: 10000 });
+  await page.clock.fastForward(3100);
+  await expect(staleBanner).toBeHidden();
 });
 
 test('unavailable alert data does not display a zero count', async ({ page }) => {
