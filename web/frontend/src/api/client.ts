@@ -40,11 +40,10 @@ client.interceptors.response.use(
     // Endpoints that verify a credential in the request body can answer 401
     // about that credential rather than about the session. Those must not tear
     // down the session — see skipAuthRedirect below.
-    const skipRedirect = (err.config as { skipAuthRedirect?: boolean } | undefined)?.skipAuthRedirect;
-    if (err.response?.status === 401 && !skipRedirect
-      && err.config?.sessionToken === localStorage.getItem('token')
-      && !['/login', '/register'].includes(window.location.pathname)) {
-      useAuthStore.getState().expire();
+    const auth = useAuthStore.getState();
+    if (err.response?.status === 401 && auth.token && !err.config?.skipAuthRedirect
+      && err.config?.sessionToken === localStorage.getItem('token')) {
+      auth.expire();
     }
     return Promise.reject(err);
   }

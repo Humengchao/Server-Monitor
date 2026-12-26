@@ -22,6 +22,7 @@ import { Outlet, useNavigate, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/authStore';
 import { alertsApi } from '../api/alerts';
+import { useLoginNotification } from '../hooks/useLoginNotification';
 import { usePolling } from '../hooks/usePolling';
 import { DarkModeContext, ToggleThemeContext } from '../contexts/DarkModeContext';
 import '../i18n/operations';
@@ -31,6 +32,7 @@ const { Header, Sider, Content } = AntLayout;
 const { Text } = Typography;
 
 export default function AppLayout() {
+  useLoginNotification();
   const darkMode = useContext(DarkModeContext);
   const onToggleTheme = useContext(ToggleThemeContext);
   const navigate = useNavigate();

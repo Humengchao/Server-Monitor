@@ -37,8 +37,13 @@ test('a late rejection of the previous token does not expire a successfully rota
   // A rejection of the current token must still protect the session.
   await page.route('**/api/credentials', route => route.fulfill({ status: 401, json: { error: 'expired' } }));
   await page.getByRole('menuitem').filter({ hasText: 'Credentials' }).click();
-  await expect(page.getByRole('dialog').filter({ hasText: en['files.sessionExpired'] })).toBeVisible();
+  const expired = page.getByRole('dialog', { name: en['files.sessionExpired'] });
+  await expect(expired.getByText(en['login.sessionExpiredHint'], { exact: true })).toBeVisible();
+  await expect(expired.getByRole('button', { name: en['files.exportDraft'] })).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+  await expired.getByRole('button', { name: en['login.signInAgain'] }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText(en['login.sessionExpired'], { exact: true })).toBeVisible();
 });
 
 test('alert totals include every firing event and server pagination can reach older active and resolved incidents', async ({ page }) => {

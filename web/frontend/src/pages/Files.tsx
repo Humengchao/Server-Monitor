@@ -18,6 +18,7 @@ export default function Files() {
   const [reload, setReload] = useState(0);
   const [containersLoading, setContainersLoading] = useState(false);
   const [locked, setLocked] = useState(false);
+  const hasServerParam = searchParams.has('server');
   const serverId = searchParams.get('server') || '';
   const containerId = searchParams.get('container') || '';
   const server = servers.find((item) => item.id === serverId);
@@ -30,11 +31,11 @@ export default function Files() {
       const available = response.data || [];
       setServers(available);
       setLoadError(false);
-      if (available.length) setSearchParams((previous) => previous.has('server') ? previous : new URLSearchParams({ server: available[0].id }), { replace: true });
+      if (available.length && !hasServerParam) setSearchParams({ server: available[0].id }, { replace: true });
     }).catch(() => { if (!cancelled) { setLoadError(true); message.error(t('server.loadFailed')); } })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [message, reload, setSearchParams, t]);
+  }, [hasServerParam, message, reload, setSearchParams, t]);
 
   useEffect(() => {
     const controller = new AbortController();

@@ -25,12 +25,12 @@ export interface ChangePasswordResponse {
 
 export const authApi = {
   register: (username: string, password: string) =>
-    client.post('/auth/register', { username, password }),
+    client.post('/auth/register', { username, password }, { skipAuthRedirect: true }),
 
   login: (username: string, password: string) =>
-    client.post<LoginResponse>('/auth/login', { username, password }),
+    client.post<LoginResponse>('/auth/login', { username, password }, { skipAuthRedirect: true }),
 
-  me: () => client.get('/auth/me'),
+  me: (signal?: AbortSignal) => client.get('/auth/me', { signal, timeout: 3000 }),
 
   getLoginHistory: (limit = 20, offset = 0, signal?: AbortSignal) =>
     client.get<{ records: LoginHistoryItem[]; total: number }>('/auth/login-history', { params: { limit, offset }, signal }),

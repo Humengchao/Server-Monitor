@@ -1,10 +1,12 @@
 import React, { useState, useEffect, Suspense, lazy } from 'react';
-import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route, Navigate } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, RouterProvider, Route, Navigate, useLocation } from 'react-router-dom';
+import type { LoaderFunctionArgs } from 'react-router-dom';
 import { ConfigProvider, App as AntApp, Spin, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import enUS from 'antd/locale/en_US';
 import i18n from './i18n';
 import AppLayout from './components/Layout';
+import { authApi } from './api/auth';
 import { useAuthStore } from './store/authStore';
 import { DarkModeContext, ToggleThemeContext } from './contexts/DarkModeContext';
 import NavigationGuard from './components/NavigationGuard';
@@ -30,9 +32,28 @@ const AI = lazy(() => import('./pages/AI'));
 
 const antdLocales: Record<string, typeof enUS> = { en: enUS, zh: zhCN };
 
+function RouteLoading() {
+  return <div style={{ display: 'flex', minHeight: '60vh', alignItems: 'center', justifyContent: 'center' }}>
+    <Spin size="large" />
+  </div>;
+}
+
+async function checkStoredSession({ request }: LoaderFunctionArgs) {
+  if (!useAuthStore.getState().needsSessionCheck) return null;
+  try {
+    await authApi.me(request.signal);
+  } catch {
+    // The API client handles 401. A timeout or network failure can be retried by the page.
+  }
+  if (!request.signal.aborted) useAuthStore.setState({ needsSessionCheck: false });
+  return null;
+}
+
 function PrivateRoute({ children }: { children: React.ReactNode }) {
-  const token = useAuthStore((s) => s.token);
-  return token ? <>{children}</> : <Navigate to="/login" />;
+  const { token, expired } = useAuthStore();
+  const { pathname, search, hash } = useLocation();
+  if (token || expired === 'prompt') return <>{children}</>;
+  return <Navigate to="/login" replace state={{ expired: expired === 'redirect', returnTo: { pathname, search, hash } }} />;
 }
 
 const router = createBrowserRouter(createRoutesFromElements(
@@ -42,14 +63,17 @@ const router = createBrowserRouter(createRoutesFromElements(
             <Route path="/status" element={<PublicStatus />} />
             <Route path="/probe" element={<Navigate to="/status" />} />
             <Route
+              id="private"
               path="/"
+              loader={checkStoredSession}
+              hydrateFallbackElement={<RouteLoading />}
               element={
                 <PrivateRoute>
                   <AppLayout />
                 </PrivateRoute>
               }
             >
-              <Route index element={<Navigate to="/dashboard" />} />
+              <Route index element={<Navigate to="/dashboard" replace />} />
               <Route path="dashboard" element={<Dashboard />} />
               <Route path="servers/:id" element={<ServerDetail />} />
               <Route path="settings" element={<Settings />} />
@@ -118,13 +142,7 @@ export default function App() {
       <DarkModeContext.Provider value={darkMode}>
       <AntApp>
         <ToggleThemeContext.Provider value={toggleTheme}>
-          <Suspense
-            fallback={
-              <div style={{ display: 'flex', minHeight: '60vh', alignItems: 'center', justifyContent: 'center' }}>
-                <Spin size="large" />
-              </div>
-            }
-          >
+          <Suspense fallback={<RouteLoading />}>
           <RouterProvider router={router} />
           </Suspense>
         </ToggleThemeContext.Provider>

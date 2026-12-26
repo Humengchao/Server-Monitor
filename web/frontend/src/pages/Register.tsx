@@ -2,7 +2,7 @@ import { apiError } from '../utils/apiError';
 import React, { useState } from 'react';
 import { Form, Input, Button, Card, Typography, App } from 'antd';
 import { UserOutlined, LockOutlined, CloudServerOutlined, CheckCircleFilled } from '@ant-design/icons';
-import { useNavigate, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi } from '../api/auth';
 
@@ -13,13 +13,14 @@ export default function Register() {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { state } = useLocation();
 
   const handleRegister = async (values: { username: string; password: string }) => {
     setLoading(true);
     try {
       await authApi.register(values.username, values.password);
       message.success(t('register.success'));
-      navigate('/login');
+      navigate('/login', { state });
     } catch (err: unknown) {
       message.error(apiError(err, t('register.failed')));
     }
@@ -69,7 +70,7 @@ export default function Register() {
         </Form>
         <div className="auth-switch">
           <Text>{t('register.hasAccount')}</Text>
-          <Link to="/login">{t('register.login')}</Link>
+          <Link to="/login" state={state}>{t('register.login')}</Link>
         </div>
       </Card>
       </main>

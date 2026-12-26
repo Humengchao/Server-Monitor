@@ -412,6 +412,7 @@ button, input, textarea, select { font: inherit; }
 .auth-card .ant-card-body { padding: 0; }
 .auth-card h2.ant-typography { margin: 8px 0 5px; color: var(--text); font-size: 31px; letter-spacing: -.8px; }
 .auth-form-subtitle { display: block; margin-bottom: 30px; }
+.auth-session-notice { margin-bottom: 18px; }
 .auth-card .ant-form-item { margin-bottom: 18px; }
 .auth-card .ant-input-affix-wrapper { min-height: 46px; padding-inline: 14px; border-color: var(--border); background: var(--surface-soft); box-shadow: none; }
 .auth-card .ant-input { background: transparent; }

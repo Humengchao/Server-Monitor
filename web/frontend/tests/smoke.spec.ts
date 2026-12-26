@@ -64,6 +64,52 @@ for (const route of ['/login', '/dashboard', '/servers/' + serverID, '/docker', 
     expect(state.errors).toEqual([]);
   });
 }
+
+test('a rejected saved session opens sign-in directly and returns to the requested page', async ({ page }) => {
+  const state = await fixture(page);
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { error: 'invalid token' } }));
+  await page.route('**/api/auth/login', route => {
+    if (route.request().postDataJSON().password !== 'correct-password') {
+      return route.fulfill({ status: 401, json: { error: 'invalid credentials' } });
+    }
+    return route.fulfill({ json: {
+      token: 'new-session', user: { id: 'smoke-user', username: 'smoke' },
+      last_login: { ip: '192.0.2.1', logged_at: '2026-09-12T00:00:00Z' },
+    } });
+  });
+  await page.route('https://api.ipify.org/**', route => route.abort());
+
+  const target = '/files?server=' + serverID + '#config';
+  await page.goto(target);
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText(en['login.sessionExpired'], { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(state.requests).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBeNull();
+
+  await page.getByLabel(en['login.usernamePlaceholder']).fill('smoke');
+  const password = page.getByLabel(en['login.passwordPlaceholder']);
+  const submit = page.getByRole('button', { name: en['login.submit'], exact: true });
+  await password.fill('wrong-password');
+  await submit.click();
+  await expect(page.getByText('invalid credentials', { exact: true })).toBeVisible();
+  await password.fill('correct-password');
+  await submit.click();
+
+  await expect(page).toHaveURL(url => url.pathname + url.search + url.hash === target);
+  await expect(page.getByRole('button', { name: 'config.yaml', exact: true })).toBeVisible();
+  await expect(page.getByText(en['notification.previousLogin'], { exact: true })).toBeVisible();
+  expect(state.errors).toEqual([]);
+});
+
+test('temporary failure while checking a saved session allows the requested page to load', async ({ page }) => {
+  await fixture(page);
+  await page.route('**/api/auth/me', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }));
+  await page.goto('/files?server=' + serverID);
+  await expect(page.getByRole('button', { name: 'config.yaml', exact: true })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('token'))).toBe('smoke-test-not-a-real-token');
+});
+
 test('browser back protects edits and save preserves CRLF', async ({ page }) => {
   const state = await fixture(page);
   await page.goto('/dashboard');
@@ -75,7 +121,7 @@ test('browser back protects edits and save preserves CRLF', async ({ page }) => 
   await expect(guard).toBeVisible();
   await guard.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('9090');
-  await page.locator('.cm-content').press('Control+s');
+  await page.locator('.cm-content').press('ControlOrMeta+s');
   await expect.poll(state.content).toBe('enabled: false\r\nport: 9090\r\n');
   await page.locator('.ant-modal-footer').getByRole('button', { name: en['files.close'], exact: true }).click();
   await page.evaluate(() => history.back());
@@ -88,9 +134,10 @@ test('expired login preserves and exports unsaved contents', async ({ page }) =>
   await openEditor(page);
   await page.locator('.cm-content').fill('private: draft\n');
   await page.route('**/files/text?**', route => route.fulfill({ status: 401, json: { error: 'expired' } }));
-  await page.locator('.cm-content').press('Control+s');
+  await page.locator('.cm-content').press('ControlOrMeta+s');
   const expired = page.getByRole('dialog').filter({ hasText: en['files.sessionExpired'] });
   await expect(expired).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('private: draft');
   const downloaded = page.waitForEvent('download');
   await expired.getByRole('button', { name: en['files.exportDraft'] }).click();
   const download = await downloaded;
@@ -98,6 +145,7 @@ test('expired login preserves and exports unsaved contents', async ({ page }) =>
   expect(await readFile((await download.path())!, 'utf8')).toBe('private: draft\r\n');
   await expired.getByRole('button', { name: en['files.discardAndLogin'] }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByText(en['login.sessionExpired'], { exact: true })).toBeVisible();
   expect(state.errors).toEqual([]);
 });
 test('upload confirms before sending one body and shows remote writing phase', async ({ page }) => {

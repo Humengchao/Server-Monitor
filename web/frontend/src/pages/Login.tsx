@@ -1,8 +1,9 @@
 import { apiError } from '../utils/apiError';
 import React, { useEffect, useState } from 'react';
-import { Form, Input, Button, Card, Typography, App } from 'antd';
+import { Alert, Form, Input, Button, Card, Typography, App } from 'antd';
 import { UserOutlined, LockOutlined, CloudServerOutlined, SafetyCertificateOutlined, LineChartOutlined, GlobalOutlined } from '@ant-design/icons';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams, Link } from 'react-router-dom';
+import type { Path } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuthStore } from '../store/authStore';
 import { authApi } from '../api/auth';
@@ -14,6 +15,8 @@ export default function Login() {
   const { message } = App.useApp();
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
+  const state = location.state as { expired?: boolean; returnTo?: Path } | null;
   const { setAuth } = useAuthStore();
   const [searchParams] = useSearchParams();
   useEffect(() => { if (searchParams.get('logout') === '1') useAuthStore.getState().logout(); }, [searchParams]);
@@ -29,7 +32,7 @@ export default function Login() {
         localStorage.setItem('last_login', JSON.stringify({ ip, logged_at }));
       }
 
-      navigate('/dashboard');
+      navigate(state?.returnTo ?? '/dashboard', { replace: true });
     } catch (err: unknown) {
       message.error(apiError(err, t('login.failed')));
     }
@@ -58,6 +61,7 @@ export default function Login() {
         <Text className="eyebrow">{t('auth.welcomeBack')}</Text>
         <Title level={2}>{t('login.title')}</Title>
         <Text type="secondary" className="auth-form-subtitle">{t('auth.loginSubtitle')}</Text>
+        {state?.expired && <Alert className="auth-session-notice" type="info" showIcon title={t('login.sessionExpired')} />}
         <Form onFinish={handleLogin} size="large" disabled={loading}>
           <Form.Item name="username" rules={[{ required: true, message: t('login.usernameRequired') }]}>
             <Input autoComplete="username" aria-label={t('login.usernamePlaceholder')} prefix={<UserOutlined />} placeholder={t('login.usernamePlaceholder')} />
@@ -73,7 +77,7 @@ export default function Login() {
         </Form>
         <div className="auth-switch">
           <Text>{t('login.noAccount')}</Text>
-          <Link to="/register">{t('login.register')}</Link>
+          <Link to="/register" state={state}>{t('login.register')}</Link>
         </div>
       </Card>
       </main>

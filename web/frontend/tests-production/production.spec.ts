@@ -134,6 +134,7 @@ async function isolateBrowser(page: Page, origin: string) {
     [`/api/servers/${fixtureID}/files/text`]: { path: file.path, content: 'enabled: true\n', revision: 'fixture-only' },
     '/api/alerts/summary': { active: 0, servers: [] },
     '/api/alerts/rules': [], '/api/alerts/events': [], '/api/alerts/events/page': { events: [] },
+    '/api/auth/me': { id: 'fixture', username: 'Fixture' },
     '/api/credentials': [], '/api/tags': [], '/api/network/checks': [],
     '/api/notifications/channels': [], '/api/notifications/deliveries': { deliveries: [] },
     '/api/ai/providers': [], '/api/ai/skills': [], '/api/ai/plugins': [], '/api/ai/tasks': { tasks: [aiTask] },
