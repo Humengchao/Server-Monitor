@@ -10,6 +10,20 @@ import (
 
 var ErrAITaskOptions = errors.New("choose readonly, standard or automatic approval, at most 8 skills totaling 96 KiB and 4 plugins, without duplicate IDs")
 var ErrAITaskScope = errors.New("select server scope with one server, or fleet scope without a remote execution target")
+var ErrAIApprovalModeLimit = errors.New("select an approval level within the original task authorization, or start a new task")
+
+func aiApprovalModeRank(mode string) int {
+	switch mode {
+	case "readonly":
+		return 0
+	case "standard":
+		return 1
+	case "automatic":
+		return 2
+	default:
+		return -1
+	}
+}
 
 type AITaskSelection struct {
 	Scope        string      `json:"scope"`
@@ -28,7 +42,7 @@ func (o *AITaskSelection) Normalize() error {
 	if o.ApprovalMode == "" {
 		o.ApprovalMode = "standard"
 	}
-	if o.ApprovalMode != "readonly" && o.ApprovalMode != "standard" && o.ApprovalMode != "automatic" || len(o.SkillIDs) > 8 || len(o.PluginIDs) > 4 {
+	if aiApprovalModeRank(o.ApprovalMode) < 0 || len(o.SkillIDs) > 8 || len(o.PluginIDs) > 4 {
 		return ErrAITaskOptions
 	}
 	for _, ids := range [][]uuid.UUID{o.SkillIDs, o.PluginIDs} {
@@ -86,7 +100,11 @@ func (t *AITask) DecodeOptions() (AITaskOptions, error) {
 }
 
 func (t AITask) MatchesSelection(selection AITaskSelection) bool {
-	if selection.Normalize() != nil || t.ApprovalMode != selection.ApprovalMode || t.Scope != selection.Scope {
+	initialMode := t.InitialApprovalMode
+	if initialMode == "" {
+		initialMode = t.ApprovalMode
+	}
+	if selection.Normalize() != nil || initialMode != selection.ApprovalMode || t.Scope != selection.Scope {
 		return false
 	}
 	options, err := t.DecodeOptions()

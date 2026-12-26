@@ -49,7 +49,7 @@ func aiTaskError(c *gin.Context, err error) {
 		c.JSON(404, gin.H{"error": "task, server or provider not found"})
 	case errors.Is(err, models.ErrAITaskConflict), errors.Is(err, models.ErrAITaskLimit), errors.Is(err, models.ErrAIRequestConflict), errors.Is(err, models.ErrAITaskStepLimit), errors.Is(err, models.ErrAIConversationLimit):
 		c.JSON(409, gin.H{"error": err.Error()})
-	case errors.Is(err, models.ErrAIProviderDisabled), errors.Is(err, models.ErrAIPluginDisabled), errors.Is(err, models.ErrAITaskOptions), errors.Is(err, models.ErrAITaskScope), errors.Is(err, services.ErrAISecretInput), errors.Is(err, services.ErrAIAgentNotEnrolled):
+	case errors.Is(err, models.ErrAIProviderDisabled), errors.Is(err, models.ErrAIPluginDisabled), errors.Is(err, models.ErrAITaskOptions), errors.Is(err, models.ErrAITaskScope), errors.Is(err, models.ErrAIApprovalModeLimit), errors.Is(err, services.ErrAISecretInput), errors.Is(err, services.ErrAIAgentNotEnrolled):
 		c.JSON(400, gin.H{"error": err.Error()})
 	default:
 		c.JSON(500, gin.H{"error": "AI task operation failed; refresh its status before retrying"})
@@ -197,8 +197,9 @@ func (h *AITaskHandler) Message(c *gin.Context) {
 		return
 	}
 	var req struct {
-		RequestID uuid.UUID `json:"request_id"`
-		Message   string    `json:"message"`
+		RequestID    uuid.UUID `json:"request_id"`
+		Message      string    `json:"message"`
+		ApprovalMode string    `json:"approval_mode"`
 	}
 	if !readAITaskRequest(c, &req) {
 		return
@@ -209,7 +210,7 @@ func (h *AITaskHandler) Message(c *gin.Context) {
 	}
 	ctx, cancel, _, user := aiContext(c)
 	defer cancel()
-	task, err := h.worker.Continue(ctx, user, id, req.RequestID, strings.TrimSpace(req.Message))
+	task, err := h.worker.Continue(ctx, user, id, req.RequestID, strings.TrimSpace(req.Message), req.ApprovalMode)
 	if err != nil {
 		aiTaskError(c, err)
 		return

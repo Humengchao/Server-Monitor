@@ -26,6 +26,11 @@ func TestAIDiagnosticCompositionsRunWithoutApproval(t *testing.T) {
 		{"linux", "docker ps --all --no-trunc | head -n 5"},
 		{"linux", "ip -br address show; ip route show; lsblk -f"},
 		{"linux", "free\t-h | grep -F \"Mem:\""},
+		{"linux", "uptime -p; uptime -s; nproc --all; vmstat -s; free -hw"},
+		{"linux", "df -hi /var /tmp; df -h --total / /home"},
+		{"linux", "ps -eo pid,comm,pcpu,pmem --sort=-pcpu | head -10"},
+		{"linux", "ps -e -o pid,comm,%cpu,%mem --sort=-%cpu,+pid | tail -5"},
+		{"linux", "df -h | grep -Ei 'tmpfs|overlay' | sort -hr"},
 		{"windows", "Get-Service; whoami; Get-Process"},
 		{"windows", "get-service -Name EventLog | Select-Object Name,Status,StartType"},
 		{"windows", "Get-Service | Sort-Object Status | Format-Table -Property Name,Status -AutoSize"},
@@ -34,6 +39,8 @@ func TestAIDiagnosticCompositionsRunWithoutApproval(t *testing.T) {
 		{"windows", "Get-Process | Sort-Object -Property CPU -Descending | Select-Object -First 10 -Property Id,ProcessName,CPU,WorkingSet"},
 		{"windows", "Get-PSDrive -PSProvider FileSystem | Select-Object Name,Used,Free; Get-Date"},
 		{"windows", "Get-Service -Name 'EventLog'\r\nGet-Process"},
+		{"windows", "Get-Service | Format-Table Name,Status -Wrap"},
+		{"windows", "Get-Process | Format-Table"},
 	} {
 		t.Run(tc.platform+"/"+tc.command, func(t *testing.T) {
 			action := prepareAITest(t, tc.platform, "run_command", aiCommand{Command: tc.command})
@@ -86,6 +93,14 @@ func TestAIDiagnosticCompositionDoesNotBroadenApproval(t *testing.T) {
 		{"linux", "ps aux"},
 		{"linux", "ps -eo pid,args"},
 		{"linux", "ps -eo pid,comm,euser --forest"},
+		{"linux", "ps -eo pid,comm --sort=args"},
+		{"linux", "ps -e -o pid,args --sort=-pcpu"},
+		{"linux", "ps -eo pid,comm --sort=-pcpu -f"},
+		{"linux", "df --output=source /var"},
+		{"linux", "free -hw | head -10 /etc/shadow"},
+		{"linux", "free -hw | grep -Ei pattern /etc/shadow"},
+		{"linux", "df -h | sort -hr -o /tmp/output"},
+		{"linux", "vmstat -s; reboot"},
 		{"linux", "docker inspect app"},
 		{"linux", "docker ps --format '{{.Command}}'"},
 		{"linux", "docker compose config"},
@@ -211,7 +226,7 @@ func TestAIDiagnosticCommandsExecuteWithLiteralShellSemantics(t *testing.T) {
 }
 
 func TestAIUnverifiedCommandReasonDistinguishesRiskFromCoverage(t *testing.T) {
-	for _, command := range []string{"echo format", "Get-Service | Format-Table -Wrap", "uptime; echo diagnostic", "journalctl --no-pager -n 20"} {
+	for _, command := range []string{"echo format", "Get-Service | Format-Table -GroupBy Name", "uptime; echo diagnostic", "journalctl --no-pager -n 20"} {
 		if reason := aiCommandRiskReason(command); !strings.HasPrefix(reason, "Review needed:") {
 			t.Errorf("ordinary unsupported syntax labeled destructive: %q => %s", command, reason)
 		}

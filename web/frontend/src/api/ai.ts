@@ -18,7 +18,7 @@ export type AITaskStatus = 'queued' | 'running' | 'awaiting_approval' | 'awaitin
 export interface AITask {
   id: string; scope?: AITaskScope; server_id: string; server_name: string; server_type: string; provider_id: string; provider_name: string; model: string;
   prompt: string; status: AITaskStatus; error: string; created_at: string; updated_at: string; prompt_tokens: number; completion_tokens: number;
-  approval_mode?: AIApprovalMode; skills?: Array<{ id: string; name: string }>; plugins?: Array<{ id: string; name: string }>;
+  approval_mode?: AIApprovalMode; initial_approval_mode?: AIApprovalMode; skills?: Array<{ id: string; name: string }>; plugins?: Array<{ id: string; name: string }>;
 }
 export interface AIEvent { id: number; kind: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; action_id?: string; phase?: 'progress' | 'final' }
 export type AIActionStatus = 'pending' | 'approved' | 'running' | 'succeeded' | 'failed' | 'rejected' | 'interrupted';
@@ -49,7 +49,7 @@ export const aiApi = {
   tasks: (before = '', signal?: AbortSignal) => client.get<{ tasks: AITask[]; next_cursor?: string }>('/ai/tasks', { params: { limit: 30, before: before || undefined }, signal }),
   task: (id: string, signal?: AbortSignal) => client.get<AITaskDetail>(`/ai/tasks/${encodeURIComponent(id)}`, { signal }),
   createTask: (value: AITaskInput, signal?: AbortSignal) => client.post<AITask>('/ai/tasks', value, { signal, timeout: 30000 }),
-  message: (id: string, value: { message: string; request_id: string }, signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/messages`, value, { signal, timeout: 30000 }),
+  message: (id: string, value: { message: string; request_id: string; approval_mode?: AIApprovalMode }, signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/messages`, value, { signal, timeout: 30000 }),
   cancel: (id: string, signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/cancel`, undefined, { signal }),
   decide: (id: string, action: string, decision: 'approve' | 'reject', signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/actions/${encodeURIComponent(action)}/decision`, { decision }, { signal }),
 };

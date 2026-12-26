@@ -53,7 +53,7 @@ async function setup(page: Page) {
     if (path === '/api/ai/tasks') {
       if (request.method() === 'POST') {
         if (state.holdCreate) { state.held = route; return; }
-        const body = request.postDataJSON(), created = { ...task('created-one', 'running'), ...body, skills: state.skills.filter(skill => body.skill_ids?.includes(skill.id)).map(({ id, name }) => ({ id, name })), plugins: state.plugins.filter(plugin => body.plugin_ids?.includes(plugin.id)).map(({ id, name }) => ({ id, name })) };
+        const body = request.postDataJSON(), created = { ...task('created-one', 'running'), ...body, initial_approval_mode: body.approval_mode, skills: state.skills.filter(skill => body.skill_ids?.includes(skill.id)).map(({ id, name }) => ({ id, name })), plugins: state.plugins.filter(plugin => body.plugin_ids?.includes(plugin.id)).map(({ id, name }) => ({ id, name })) };
         state.details.set(created.id, { task: created, events: [{ id: 1, kind: 'user', content: body.prompt, created_at: created.created_at }], actions: [] });
         state.tasks = [created, ...state.tasks]; return route.fulfill({ status: 202, json: created });
       }
@@ -65,7 +65,11 @@ async function setup(page: Page) {
       if (!detail) return route.fulfill({ status: 404, json: { error: 'task not found' } });
       if (!rest) { state.reads.push(id); if (state.holdRead === id) { state.held = route; return; } return route.fulfill({ json: { ...detail, reasoning_content: 'PRIVATE REASONING MUST NOT RENDER' } }); }
       if (rest === '/cancel') { detail.task = { ...detail.task, status: 'canceled' }; return route.fulfill({ json: detail.task }); }
-      if (rest === '/messages') { detail.task = { ...detail.task, status: 'running' }; return route.fulfill({ status: 202, json: detail.task }); }
+      if (rest === '/messages') {
+        const body = request.postDataJSON();
+        detail.task = { ...detail.task, initial_approval_mode: detail.task.initial_approval_mode || detail.task.approval_mode || 'standard', approval_mode: body.approval_mode || detail.task.approval_mode, status: 'running' };
+        return route.fulfill({ status: 202, json: detail.task });
+      }
       if (rest.endsWith('/decision')) {
         const approved = request.postDataJSON().decision === 'approve'; detail.task = { ...detail.task, status: approved ? 'running' : 'canceled' };
         detail.actions = detail.actions.map(item => ({ ...item, status: approved ? 'approved' : 'rejected' }));
@@ -348,7 +352,7 @@ test('the entire panel starts without choosing a server and keeps its scope for 
   const state = await setup(page);
   await page.goto('/ai');
   await expect(page.getByRole('radio', { name: 'Entire panel', exact: true })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByRole('radio', { name: /Standard/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('combobox', { name: 'Approval level' })).toHaveValue('standard');
   await expect(page.getByRole('combobox', { name: 'Target server', exact: true })).toHaveCount(0);
   await expect(page.getByText('Your task and monitoring data from this account will be sent to My DeepSeek.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Analyze all servers and prioritize current risks', exact: true }).click();
@@ -421,11 +425,11 @@ test('fleet alert approval shows the panel target and sends only the saved actio
   const selected = { ...task('fleet-alert', 'awaiting_approval'), scope: 'fleet' as const, server_id: '00000000-0000-0000-0000-000000000000', server_name: 'Server Monitor', server_type: 'panel' };
   state.details.set(selected.id, { task: selected, events: [], actions: [action({ tool_name: 'monitor_delete_alert', command: '', summary: 'Delete obsolete CPU alert', arguments: { rule_id: 'saved-rule-id' }, risk_reason: 'Deletes an alert rule' })] });
   await page.goto('/ai?task=fleet-alert');
+  const card = page.locator('.ai-action-card.requires-approval');
+  await expect(card.getByText('This approval applies only to the saved action shown below on Server Monitor / All servers.', { exact: true })).toBeVisible();
+  await expect(card.getByText(/saved-rule-id/)).toBeVisible();
   await page.getByRole('button', { name: 'Approve action', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByText('This approval applies only to the saved action shown below on Server Monitor / All servers.', { exact: true })).toBeVisible();
-  await expect(dialog.getByText(/saved-rule-id/)).toBeVisible();
-  await dialog.getByRole('button', { name: 'Approve action', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect.poll(() => state.writes.find(item => item.path.endsWith('/decision'))?.body).toEqual({ decision: 'approve' });
   expect(state.errors).toEqual([]);
 });
@@ -441,7 +445,7 @@ for (const viewport of [{ width: 1366, height: 768 }, { width: 390, height: 600 
     await expect(page.getByRole('textbox', { name: '任务说明', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: '开始任务', exact: true })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1 && document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-    await page.getByRole('radio', { name: /只读/ }).click();
+    await page.getByRole('combobox', { name: '审批等级' }).selectOption('readonly');
     await expect(page.getByText('可读取监控数据并执行经过验证的只读操作；服务器变更、告警规则变更和插件调用均会被阻止。', { exact: true })).toBeVisible();
     await page.screenshot({ path: testInfo.outputPath(`ai-fleet-draft-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
     expect(state.errors).toEqual([]);
@@ -611,20 +615,28 @@ test('disabling the selected provider never silently routes an existing draft to
 });
 
 for (const decision of ['approve', 'reject'] as const) {
-  test(`a high-risk action can only ${decision} its saved command after exact-action confirmation`, async ({ page }) => {
+  test(`a high-risk action can ${decision} only its saved command`, async ({ page }) => {
     const state = await setup(page);
     state.details.set('danger', { task: task('danger', 'awaiting_approval'), events: [{ id: 1, kind: 'tool', action_id: 'action-one', content: 'saved action', created_at: new Date(observedAt).toISOString() }], actions: [action()] });
     await page.goto('/ai?task=danger');
     await expect(page.locator('.ai-action-card')).toHaveCount(1);
     await expect(page.locator('.ai-action-card')).toContainText('rm -rf /srv/old-release');
+    const card = page.locator('.ai-action-card.requires-approval');
+    await expect(card).toContainText('Production web');
+    await expect(card.locator('.ai-action-arguments pre')).toBeVisible();
+    await expect(card.locator('.ai-action-arguments pre')).toContainText('rm -rf /srv/old-release');
     await expect(page.getByText('PRIVATE REASONING MUST NOT RENDER')).toHaveCount(0);
     const label = decision === 'approve' ? 'Approve action' : 'Reject and stop';
     await page.getByRole('button', { name: label, exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('Production web');
-    await expect(dialog.locator('.ai-command')).toHaveText('rm -rf /srv/old-release');
-    expect(state.writes.filter(item => item.path.endsWith('/decision'))).toHaveLength(0);
-    await dialog.getByRole('button', { name: label, exact: true }).click();
+    if (decision === 'reject') {
+      const dialog = page.getByRole('dialog');
+      await expect(dialog).toContainText('Production web');
+      await expect(dialog.locator('.ai-command')).toHaveText('rm -rf /srv/old-release');
+      expect(state.writes.filter(item => item.path.endsWith('/decision'))).toHaveLength(0);
+      await dialog.getByRole('button', { name: label, exact: true }).click();
+    } else {
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
     await expect.poll(() => state.writes.filter(item => item.path.endsWith('/decision')).length).toBe(1);
     expect(state.writes.find(item => item.path.endsWith('/decision'))).toMatchObject({ path: '/api/ai/tasks/danger/actions/action-one/decision', body: { decision } });
     expect(Object.keys(state.writes.find(item => item.path.endsWith('/decision'))!.body)).toEqual(['decision']);
@@ -787,21 +799,52 @@ test('assistant Markdown renders tables and code safely while command output sta
 });
 
 for (const [mode, name] of [['readonly', 'Read only'], ['standard', 'Standard'], ['automatic', 'Fully automatic']] as const) {
-  test(`${name} is explicit and fixed when the task starts; new tasks default to Standard`, async ({ page }) => {
+  test(`${name} is selected in the composer; new tasks default to Standard`, async ({ page }) => {
     const state = await setup(page);
     await page.goto('/ai?server=server-one');
-    await expect(page.getByRole('radio', { name: 'Standard', exact: false })).toHaveAttribute('aria-checked', 'true');
-    await page.getByRole('radio', { name, exact: false }).click();
+    const selector = page.getByRole('combobox', { name: 'Approval level' });
+    await expect(selector).toHaveValue('standard');
+    await selector.selectOption(mode);
     await page.getByRole('textbox', { name: 'Task instructions' }).fill('Inspect the selected server');
     await page.getByRole('button', { name: 'Start task', exact: true }).click();
     await expect.poll(() => state.writes.find(item => item.path === '/api/ai/tasks')?.body.approval_mode).toBe(mode);
     await expect(page.locator('.ai-task-capabilities')).toContainText(name);
-    await expect(page.getByRole('radiogroup', { name: 'Approval level' })).toHaveCount(0);
+    await expect(selector).toHaveCount(0);
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: 'New task', exact: true }).click();
-    await expect(page.getByRole('radio', { name: 'Standard', exact: false })).toHaveAttribute('aria-checked', 'true');
+    await expect(selector).toHaveValue('standard');
   });
 }
+
+test('approval selection is independent per conversation and saved with the next message', async ({ page }) => {
+  const state = await setup(page);
+  const first = { ...task('standard-conversation'), approval_mode: 'standard' as const, initial_approval_mode: 'standard' as const };
+  const second = { ...task('automatic-conversation'), approval_mode: 'automatic' as const, initial_approval_mode: 'automatic' as const };
+  state.tasks = [first, second];
+  for (const selected of state.tasks) state.details.set(selected.id, { task: selected, events: [], actions: [] });
+  await page.goto(`/ai?task=${first.id}`);
+  const selector = page.getByRole('combobox', { name: 'Approval level' });
+  await expect(selector).toHaveValue('standard');
+  await expect(selector.locator('option[value="automatic"]')).toHaveAttribute('disabled', '');
+  await selector.selectOption('readonly');
+  await expect(page.locator('.ai-task-capabilities')).toContainText('Standard');
+  expect(state.writes).toHaveLength(0);
+  await page.locator('.ai-history-item').filter({ hasText: second.prompt }).click();
+  await expect(selector).toHaveValue('automatic');
+  await page.locator('.ai-history-item').filter({ hasText: first.prompt }).click();
+  await expect(selector).toHaveValue('readonly');
+  await page.getByRole('textbox', { name: 'Task instructions' }).fill('Check memory usage');
+  await page.getByRole('button', { name: 'Send follow-up' }).click();
+  await expect.poll(() => state.writes.find(item => item.path.endsWith('/messages'))?.body).toMatchObject({ message: 'Check memory usage', approval_mode: 'readonly' });
+  await expect(page.locator('.ai-task-capabilities')).toContainText('Read only');
+  await expect(selector).toHaveCount(0);
+  state.details.get(first.id)!.task.status = 'completed';
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(selector).toHaveValue('readonly');
+  await expect(selector.locator('option[value="standard"]')).not.toHaveAttribute('disabled', '');
+  await expect(selector.locator('option[value="automatic"]')).toHaveAttribute('disabled', '');
+  expect(state.errors).toEqual([]);
+});
 
 test('provider model discovery refreshes saved and new proxy configurations without changing the selected model', async ({ page }) => {
   const state = await setup(page);

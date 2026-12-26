@@ -11,8 +11,8 @@ const en = {
   clearToken: 'Remove saved token', endpointToken: 'Changing the endpoint requires a new token or explicitly removing the saved token.',
   code: 'Code', copyCode: 'Copy code', copy: 'Copy', copied: 'Copied', copyFailed: 'Copy failed. Select the text to copy it.', imageOmitted: 'Image omitted', expandOutput: 'Expand to view',
   refreshModels: 'Sync models', modelsNeedKey: 'Enter an API key before syncing models for a new address.', modelsFailed: 'Model discovery is unavailable. You can still enter a model ID.', modelsUpdated: '{{count}} models · updated {{time}}', modelsHint: 'Saved providers refresh automatically when opened. Choose a model or enter its ID.', modelPlaceholder: 'Choose a discovered model or enter its ID', proxyHint: 'Use the OpenAI-compatible endpoint of a CPA or other API proxy. Supply the proxy’s HTTPS base URL and its own API key.',
-  approvalMode: 'Approval level', mode_readonly: 'Read only', mode_standard: 'Standard', mode_automatic: 'Fully automatic', modeBrief_readonly: 'Inspect and diagnose', modeBrief_standard: 'Approve high-risk steps', modeBrief_automatic: 'Run all steps directly',
-  modeHint_readonly: 'Inspect monitoring data and verified read-only operations. Server changes, alert-rule changes and plugin calls are blocked.', modeHint_standard: 'Routine operations and new enabled alert rules run directly. Changing or deleting existing rules and other high-risk actions require approval. This level stays fixed for the task.', modeHint_automatic: 'All supported actions, including deletion, run without manual approval within the selected task scope. This level stays fixed for the task.',
+  approvalMode: 'Approval level', mode_readonly: 'Read only', mode_standard: 'Standard', mode_automatic: 'Fully automatic', modeNewTask: 'New task only',
+  modeHint_readonly: 'Inspect monitoring data and verified read-only operations. Server changes, alert-rule changes and plugin calls are blocked.', modeHint_standard: 'Verified routine operations and new enabled alert rules run directly. Changing or deleting existing rules, other high-risk actions and unverified commands require one approval.', modeHint_automatic: 'All supported actions, including deletion, run without manual approval within the selected task scope.',
   exampleInspect: 'Check running services and server health', exampleInstall: 'Install and start Nginx', exampleLogs: 'Inspect recent errors and suggest fixes',
   extensions: 'Skills & plugins', extensionsHint: 'Add reusable instructions and external tools, then explicitly select them for each task.', skillsHint: 'Skills are Markdown instructions shared with the model. They guide the task and cannot grant additional permissions.', pluginsHint: 'Connect an MCP Streamable HTTP service. Its tools become available only to tasks where you select this plugin.', plugins: 'MCP plugins',
   taskExtensions: 'Skills & external tools', extensionsSelected: '{{count}} selected', optional: 'Optional', selectSkills: 'Select up to 8 Skills', selectPlugins: 'Select up to 4 plugins', readonlyPlugins: 'Read-only mode does not execute plugin tools, even if the plugin describes them as read-only.', manageExtensions: 'Manage Skills and plugins', extensionsLoadFailed: 'Could not refresh Skills or plugins.', extensionsUnavailable: 'A selected Skill or plugin is unavailable. Update your selection before starting.',
@@ -37,8 +37,8 @@ const en = {
   promptTooLong: 'Keep task instructions within 16,000 UTF-8 bytes and omit null characters.',
   queued: 'Queued', running: 'Running', awaiting_approval: 'Approval required', awaiting_input: 'Waiting for input', completed: 'Completed', failed: 'Failed', cancel_requested: 'Canceling', canceled: 'Canceled', interrupted: 'Interrupted',
   user: 'You', assistant: 'Assistant', system: 'Task update', tool: 'Tool result', actions: 'Actions', action: 'Action', command: 'Command', arguments: 'Arguments', output: 'Output', noOutput: 'No output returned', truncated: 'Output was truncated by the server.', unknown: 'Execution outcome is unknown. Check the server before retrying.', duration: '{{duration}} ms', exitCode: 'Exit {{code}}',
-  pending: 'Pending', approved: 'Approved', succeeded: 'Succeeded', rejected: 'Rejected', approvalTitle: 'Review this high-risk action', approve: 'Approve action', reject: 'Reject and stop', riskReason: 'Why approval is required',
-  confirmTitle: 'Run this exact action?', confirmHint: 'This approval applies only to the saved action shown below on {{server}}.', rejectTitle: 'Reject this action and stop the task?', decisionSaved: 'Decision recorded',
+  pending: 'Pending', approved: 'Approved', succeeded: 'Succeeded', rejected: 'Rejected', approvalTitle: 'Review this action', approve: 'Approve action', reject: 'Reject and stop', riskReason: 'Why approval is required',
+  confirmHint: 'This approval applies only to the saved action shown below on {{server}}.', rejectTitle: 'Reject this action and stop the task?', decisionSaved: 'Decision recorded',
   tokens: 'Tokens', inputTokens: 'Input', outputTokens: 'Output', taskTarget: 'Task target', modelLabel: 'Model', updated: 'Updated {{time}}', noEvents: 'Waiting for the first task update…', providerUnavailable: 'The selected provider is unavailable. Choose another provider, or add or enable one before starting a new task.',
 };
 const zh: typeof en = {
@@ -53,8 +53,8 @@ const zh: typeof en = {
   clearToken: '清除已保存的令牌',
   code: '代码', copyCode: '复制代码', copy: '复制', copied: '已复制', copyFailed: '复制失败，请选中文本复制。', imageOmitted: '图片未加载', expandOutput: '展开查看',
   refreshModels: '同步模型', modelsNeedKey: '请先输入新地址的 API 密钥，再同步模型。', modelsFailed: '暂时无法获取模型列表，你仍可手动填写模型 ID。', modelsUpdated: '{{count}} 个模型 · {{time}} 更新', modelsHint: '打开已保存的配置时自动更新，可选择模型或手动填写 ID。', modelPlaceholder: '选择已获取的模型，或输入模型 ID', proxyHint: '支持 CPA 等反代工具的 OpenAI 兼容接口。填写反代服务的 HTTPS API 地址及其自己的密钥。',
-  approvalMode: '审批等级', mode_readonly: '只读', mode_standard: '标准', mode_automatic: '完全自动', modeBrief_readonly: '查看状态与诊断', modeBrief_standard: '高风险操作需确认', modeBrief_automatic: '所有步骤直接执行',
-  modeHint_readonly: '可读取监控数据并执行经过验证的只读操作；服务器变更、告警规则变更和插件调用均会被阻止。', modeHint_standard: '常规操作、新建启用的告警规则直接执行；修改或删除已有规则及其他高风险操作需确认。此等级在任务开始后固定。', modeHint_automatic: '在本次任务选定的范围内，删除等高风险操作也直接执行，无需手动确认。此等级在任务开始后固定。',
+  approvalMode: '审批等级', mode_readonly: '只读', mode_standard: '标准', mode_automatic: '完全自动', modeNewTask: '需新建对话',
+  modeHint_readonly: '可读取监控数据并执行经过验证的只读操作；服务器变更、告警规则变更和插件调用均会被阻止。', modeHint_standard: '经过验证的常规操作、新建启用的告警规则直接执行。修改或删除已有规则、其他高风险操作和未验证的命令只需批准一次。', modeHint_automatic: '在本次任务选定的范围内，删除等高风险操作也直接执行，无需手动确认。',
   exampleInspect: '检查运行中的服务和服务器健康状态', exampleInstall: '安装并启动 Nginx', exampleLogs: '检查最近的错误日志并提出修复建议',
   extensions: 'Skills 与插件', extensionsHint: '添加可复用的指令和外部工具，再为每次任务选择需要的扩展。', skillsHint: 'Skill 是发送给模型的 Markdown 指令，用于指导任务流程，不会增加操作权限。', pluginsHint: '连接 MCP Streamable HTTP 服务，仅在任务中选中该插件后，才向模型提供它的工具。', plugins: 'MCP 插件',
   taskExtensions: 'Skills 与外部工具', extensionsSelected: '已选 {{count}} 项', optional: '可选', selectSkills: '最多选择 8 个 Skill', selectPlugins: '最多选择 4 个插件', readonlyPlugins: '只读模式不会执行插件工具，即使插件声明其工具为只读。', manageExtensions: '管理 Skills 和插件', extensionsLoadFailed: '无法更新 Skills 或插件列表。', extensionsUnavailable: '所选 Skill 或插件已不可用，请更新选择后再开始任务。',
@@ -79,8 +79,8 @@ const zh: typeof en = {
   promptTooLong: '任务说明不能超过 16,000 个 UTF-8 字节，且不能包含空字符。',
   queued: '等待执行', running: '执行中', awaiting_approval: '等待批准', awaiting_input: '等待补充', completed: '已完成', failed: '失败', cancel_requested: '正在取消', canceled: '已取消', interrupted: '已中断',
   user: '你', assistant: '助手', system: '任务更新', tool: '工具结果', actions: '执行操作', action: '操作', command: '命令', arguments: '参数', output: '输出', noOutput: '没有返回输出', truncated: '服务端已截断过长输出。', unknown: '执行结果不确定，请检查服务器状态后再决定是否重试。', duration: '{{duration}} 毫秒', exitCode: '退出码 {{code}}',
-  pending: '待执行', approved: '已批准', succeeded: '成功', rejected: '已拒绝', approvalTitle: '请核对这项高风险操作', approve: '批准操作', reject: '拒绝并停止', riskReason: '需要批准的原因',
-  confirmTitle: '执行以下操作？', confirmHint: '本次批准仅对应 {{server}} 范围内以下已保存的操作。', rejectTitle: '拒绝此操作并停止任务？', decisionSaved: '已记录你的决定',
+  pending: '待执行', approved: '已批准', succeeded: '成功', rejected: '已拒绝', approvalTitle: '请核对这项待批准操作', approve: '批准操作', reject: '拒绝并停止', riskReason: '需要批准的原因',
+  confirmHint: '本次批准仅对应 {{server}} 范围内以下已保存的操作。', rejectTitle: '拒绝此操作并停止任务？', decisionSaved: '已记录你的决定',
   tokens: 'Token 用量', inputTokens: '输入', outputTokens: '输出', taskTarget: '任务目标', modelLabel: '模型', updated: '{{time}} 更新', noEvents: '正在等待第一条任务更新…', providerUnavailable: '所选提供商已不可用，请重新选择其他提供商，或添加、启用提供商后创建新任务。',
 };
 i18n.addResourceBundle('en', 'ai', en, true, true);

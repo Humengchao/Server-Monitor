@@ -77,6 +77,48 @@ func TestAITaskApprovalModesEnforceSavedAuthority(t *testing.T) {
 	}
 }
 
+func TestAITaskFollowupSelectsApprovalWithinOriginalAuthorization(t *testing.T) {
+	w, task := aiWorkerFixture(t)
+	ctx := context.Background()
+	w.complete = func(context.Context, models.AIProvider, []AIMessage, []AIToolDefinition) (AICompletion, error) {
+		return AICompletion{Message: AIMessage{Role: "assistant", Content: "Done"}}, nil
+	}
+	claimAndRunAI(t, w)
+	request := uuid.New()
+	got, err := w.Continue(ctx, task.UserID, task.ID, request, "Check resources", "readonly")
+	if err != nil || got.ApprovalMode != "readonly" || got.InitialApprovalMode != "standard" || got.Status != "queued" {
+		t.Fatalf("follow-up mode not saved: %+v %v", got, err)
+	}
+	if _, err := w.Continue(ctx, task.UserID, task.ID, request, "Check resources", "standard"); !errors.Is(err, models.ErrAIRequestConflict) {
+		t.Fatal("same request accepted a different approval mode", err)
+	}
+	if _, err := w.Continue(ctx, task.UserID, task.ID, uuid.New(), "Check resources", "standard"); !errors.Is(err, models.ErrAITaskConflict) {
+		t.Fatal("changed mode while work was queued", err)
+	}
+	if _, err := w.Create(ctx, task.UserID, task.ServerID, task.ProviderID, task.RequestID, task.Prompt, models.AITaskSelection{ApprovalMode: "standard"}); err != nil {
+		t.Fatal("original creation retry lost its original mode", err)
+	}
+	w.complete = func(_ context.Context, _ models.AIProvider, messages []AIMessage, tools []AIToolDefinition) (AICompletion, error) {
+		if !strings.Contains(messages[0].Content, "Execution policy: READ ONLY") {
+			t.Error("model received stale approval instructions")
+		}
+		for _, tool := range tools {
+			if tool.Function.Name == "install_packages" || tool.Function.Name == "write_file" {
+				t.Errorf("read-only follow-up advertised mutation tool %s", tool.Function.Name)
+			}
+		}
+		return AICompletion{Message: AIMessage{Role: "assistant", Content: "Inspection complete"}}, nil
+	}
+	claimAndRunAI(t, w)
+	if _, err := w.Continue(ctx, task.UserID, task.ID, uuid.New(), "Check resources", "automatic"); !errors.Is(err, models.ErrAIApprovalModeLimit) {
+		t.Fatal("follow-up exceeded original approval level", err)
+	}
+	got, err = w.Continue(ctx, task.UserID, task.ID, uuid.New(), "Check resources", "standard")
+	if err != nil || got.ApprovalMode != "standard" || got.InitialApprovalMode != "standard" {
+		t.Fatal("could not return to the original approval level", got.ApprovalMode, err)
+	}
+}
+
 func TestAITaskSkillSnapshotKeepsOriginalContentAndScopesOwnership(t *testing.T) {
 	w, first := aiWorkerFixture(t)
 	ctx := context.Background()

@@ -19,6 +19,7 @@ import '../i18n/ai';
 import './AI.css';
 
 const activeStatuses: AITaskStatus[] = ['queued', 'running', 'awaiting_approval', 'awaiting_input', 'cancel_requested'];
+const approvalModes: AIApprovalMode[] = ['readonly', 'standard', 'automatic'];
 const statusColors: Partial<Record<AITaskStatus | AIAction['status'], string>> = { running: 'processing', queued: 'processing', awaiting_approval: 'warning', awaiting_input: 'gold', completed: 'success', succeeded: 'success', failed: 'error', rejected: 'error', interrupted: 'warning' };
 const deepseek = { kind: 'deepseek' as const, base_url: 'https://api.deepseek.com', model: 'deepseek-flash' };
 const providerPresets: Record<AIProviderKind, { name: string; base_url: string; model: string }> = {
@@ -134,9 +135,9 @@ function ActionCard({ action, task, canDecide, busy, onDecision }: { action: AIA
   const approval = canDecide && action.requires_approval && action.status === 'pending';
   return <article className={`ai-action-card${approval ? ' requires-approval' : ''}`} aria-label={`${t('action')}: ${action.summary || action.tool_name}`}>
     <header><span className="ai-action-icon" aria-hidden="true">{approval ? <SafetyCertificateOutlined /> : <CodeOutlined />}</span><div><strong>{action.summary || action.tool_name}</strong><small>{action.tool_name}</small></div><Tag color={statusColors[action.status]}>{t(action.status)}</Tag></header>
-    {approval && <div className="ai-risk-context"><strong>{t('approvalTitle')}</strong><span>{task.scope === 'fleet' ? t('fleetTarget') : task.server_name}</span><p>{action.risk_reason || t('riskReason')}</p></div>}
+    {approval && <div className="ai-risk-context"><strong>{t('approvalTitle')}</strong><span>{t('confirmHint', { server: task.scope === 'fleet' ? t('fleetTarget') : task.server_name })}</span><p>{action.risk_reason || t('riskReason')}</p></div>}
     {action.command && <pre className="ai-command" aria-label={t('command')}>{action.command}</pre>}
-    <details className="ai-action-arguments"><summary>{t('arguments')}</summary><pre>{argumentsText(action)}</pre></details>
+    <details className="ai-action-arguments" open={approval}><summary>{t('arguments')}</summary><pre>{argumentsText(action)}</pre></details>
     {(action.output || action.error || action.status === 'succeeded') && <details className="ai-action-output" open={action.status === 'failed' || action.status === 'running'}><summary><span>{t('output')}</span><small>{t('expandOutput')}</small></summary><pre>{action.output || t('noOutput')}</pre>{action.error && <p role="status" className="ai-error-text">{action.error}</p>}</details>}
     {action.truncated && <p className="ai-action-note">{t('truncated')}</p>}
     {action.unknown && <Alert type="warning" showIcon title={t('unknown')} />}
@@ -203,6 +204,7 @@ export default function AI() {
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [pluginIds, setPluginIds] = useState<string[]>([]);
   const [approvalMode, setApprovalMode] = useState<AIApprovalMode>('standard');
+  const [conversationModes, setConversationModes] = useState<Record<string, AIApprovalMode>>({});
   const [loadError, setLoadError] = useState(false);
   const [metadataLoading, setMetadataLoading] = useState(true);
   const [page, setPage] = useState({ cursor: '', previous: [] as string[] });
@@ -236,7 +238,9 @@ export default function AI() {
   const chosenProvider = providers.find(provider => provider.id === selectedProviderId);
   const chosenServer = servers.find(server => server.id === serverId);
   const selectedScope = uncertain?.scope ?? draftScope;
-  const selectedMode = uncertain?.approval_mode ?? approvalMode;
+  const initialMode = currentTask?.initial_approval_mode ?? currentTask?.approval_mode ?? 'standard';
+  const selectedMode = uncertain?.approval_mode ?? (taskId ? conversationModes[taskId] ?? currentTask?.approval_mode ?? 'standard' : approvalMode);
+  const modeLimit = taskId ? approvalModes.indexOf(initialMode) : approvalModes.length - 1;
   const selectedSkills = uncertain?.skill_ids ?? skillIds;
   const selectedPlugins = uncertain?.plugin_ids ?? pluginIds;
   const extensionsUnavailable = selectedSkills.some(id => !skills.some(skill => skill.id === id)) || selectedPlugins.some(id => !plugins.some(plugin => plugin.id === id && plugin.enabled));
@@ -312,6 +316,12 @@ export default function AI() {
   const clearUncertain = (key: string) => setUncertainSubmissions(previous => {
     const next = { ...previous }; delete next[key]; return next;
   });
+  const chooseApprovalMode = (mode: AIApprovalMode) => {
+    if (submitting || actionBusy || uncertain || approvalModes.indexOf(mode) > modeLimit) return;
+    if (taskId) {
+      if (canFollowup) setConversationModes(previous => ({ ...previous, [taskId]: mode }));
+    } else setApprovalMode(mode);
+  };
   const send = async (retry?: Submission) => {
     if (mutation.current || !mounted.current || (!retry && uncertain)) return;
     let value = retry;
@@ -321,7 +331,7 @@ export default function AI() {
       if (taskId) { if (!currentTask || !canFollowup) return; }
       else if ((selectedScope === 'server' && !chosenServer) || !chosenProvider?.enabled || !chosenProvider.has_api_key || extensionsUnavailable) return;
       const scope = currentTask ? currentTask.scope || 'server' : selectedScope;
-      value = { request_id: crypto.randomUUID(), prompt: text, scope, server_id: scope === 'server' ? currentTask?.server_id || serverId : undefined, provider_id: currentTask?.provider_id || providerId, approval_mode: currentTask?.approval_mode || approvalMode, skill_ids: currentTask?.skills?.map(skill => skill.id) || [...skillIds], plugin_ids: currentTask?.plugins?.map(plugin => plugin.id) || [...pluginIds], taskId: taskId || undefined, workspace };
+      value = { request_id: crypto.randomUUID(), prompt: text, scope, server_id: scope === 'server' ? currentTask?.server_id || serverId : undefined, provider_id: currentTask?.provider_id || providerId, approval_mode: selectedMode, skill_ids: currentTask?.skills?.map(skill => skill.id) || [...skillIds], plugin_ids: currentTask?.plugins?.map(plugin => plugin.id) || [...pluginIds], taskId: taskId || undefined, workspace };
     }
     setSubmitting(true);
     followConversation.current = true;
@@ -331,10 +341,13 @@ export default function AI() {
     // over the newer queued/running response.
     detailRequest.current?.abort(); detailRequest.current = null;
     try {
-      const response = value.taskId ? await aiApi.message(value.taskId, { message: value.prompt, request_id: value.request_id }, controller.signal)
+      const response = value.taskId ? await aiApi.message(value.taskId, { message: value.prompt, request_id: value.request_id, approval_mode: value.approval_mode }, controller.signal)
         : await aiApi.createTask({ scope: value.scope, server_id: value.server_id, provider_id: value.provider_id, prompt: value.prompt, request_id: value.request_id, approval_mode: value.approval_mode, skill_ids: value.skill_ids, plugin_ids: value.plugin_ids } satisfies AITaskInput, controller.signal);
       if (!mounted.current || controller.signal.aborted) return;
       clearUncertain(value.workspace); setPage({ cursor: '', previous: [] });
+      if (value.taskId) setConversationModes(previous => {
+        const next = { ...previous }; delete next[response.data.id]; return next;
+      });
       setDetail(previous => previous?.task.id === response.data.id ? { ...previous, task: response.data } : previous);
       if (selectedWorkspace.current === value.workspace) { setPrompt(''); setParams({ task: response.data.id }); }
     } catch (error) {
@@ -366,10 +379,14 @@ export default function AI() {
     finally { if (mutation.current === controller) mutation.current = null; if (mounted.current) { setActionBusy(false); await refreshRef.current.readTask(); await refreshRef.current.readHistory(); } }
   };
   const decide = (action: AIAction, decision: 'approve' | 'reject') => {
-    if (!currentTask || actionBusy || decisionModal.current) return;
+    if (!currentTask || currentTask.status !== 'awaiting_approval' || !action.requires_approval || action.status !== 'pending' || actionBusy || decisionModal.current) return;
     const task = currentTask;
-    decisionModal.current = modal.confirm({ title: t(decision === 'approve' ? 'confirmTitle' : 'rejectTitle'), width: 660,
-      className: 'ai-approval-modal', okText: t(decision === 'approve' ? 'approve' : 'reject'), okButtonProps: { danger: true },
+    if (decision === 'approve') {
+      void act(task.id, signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'));
+      return;
+    }
+    decisionModal.current = modal.confirm({ title: t('rejectTitle'), width: 660,
+      className: 'ai-approval-modal', okText: t('reject'), okButtonProps: { danger: true },
       content: <div><Typography.Paragraph>{t('confirmHint', { server: task.scope === 'fleet' ? t('fleetTarget') : task.server_name })}</Typography.Paragraph><strong>{action.summary}</strong><pre className="ai-command">{action.command}</pre><pre className="ai-arguments-preview">{argumentsText(action)}</pre><Typography.Text type="warning">{action.risk_reason}</Typography.Text></div>,
       afterClose: () => { decisionModal.current = null; },
       onOk: async () => { if (!await act(task.id, signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'))) throw new Error('decision not saved'); },
@@ -433,7 +450,7 @@ export default function AI() {
           <div className="ai-scope-selector" role="radiogroup" aria-label={t('taskScope')}>{(['fleet', 'server'] as AITaskScope[]).map(scope => <button key={scope} type="button" role="radio" aria-label={t(`scope_${scope}`)} aria-checked={selectedScope === scope} className={selectedScope === scope ? 'selected' : ''} disabled={submitting || !!uncertain} onClick={() => selectScope(scope)}>{scope === 'fleet' ? <DashboardOutlined /> : <CloudServerOutlined />}<span>{t(`scope_${scope}`)}</span></button>)}</div>
           <div className="ai-scope-hint"><span>{t(selectedScope === 'fleet' ? 'fleetHint' : 'serverHint')}</span><Link className="ai-panel-link" to="/alerts"><BellOutlined aria-hidden="true" />{t('openAlerts')}</Link></div>
           {!taskId && <div className={`ai-composer-targets${selectedScope === 'fleet' ? ' ai-fleet-targets' : ''}`}>{selectedScope === 'server' && <label><span>{t('server')}</span><Select aria-label={t('server')} showSearch optionFilterProp="label" placeholder={t('selectServer')} value={chosenServer?.id} onChange={id => setParams({ server: id }, { replace: true })} disabled={submitting || !!uncertain} loading={metadataLoading} options={servers.map(server => ({ value: server.id, label: server.name }))} /></label>}<label><span>{t('provider')}</span><Select aria-label={t('provider')} placeholder={t('selectProvider')} value={chosenProvider?.enabled && chosenProvider.has_api_key ? selectedProviderId : undefined} onChange={setProviderId} disabled={submitting || !!uncertain} loading={metadataLoading} options={enabledProviders.map(provider => ({ value: provider.id, label: `${provider.name} · ${provider.model}` }))} /></label></div>}
-          {!taskId && <><div className="ai-permission-selector" role="radiogroup" aria-label={t('approvalMode')}>{(['readonly', 'standard', 'automatic'] as AIApprovalMode[]).map(mode => <button key={mode} type="button" role="radio" aria-checked={selectedMode === mode} className={`ai-permission-option ${selectedMode === mode ? 'selected' : ''} ai-permission-${mode}`} disabled={submitting || !!uncertain} onClick={() => setApprovalMode(mode)}><span><SafetyCertificateOutlined />{t(`mode_${mode}`)}</span><small>{t(`modeBrief_${mode}`)}</small></button>)}</div><p className={`ai-mode-explanation ${selectedMode === 'automatic' ? 'automatic' : ''}`}>{t(`modeHint_${selectedMode}`)}</p><details className="ai-task-extension-picker"><summary><ApiOutlined />{t('taskExtensions')}<span>{selectedSkills.length + selectedPlugins.length ? t('extensionsSelected', { count: selectedSkills.length + selectedPlugins.length }) : t('optional')}</span></summary><div className="ai-composer-targets"><label><span>Skills</span><Select mode="multiple" aria-label="Skills" placeholder={t('selectSkills')} value={selectedSkills} maxCount={8} maxTagCount="responsive" onChange={setSkillIds} disabled={submitting || !!uncertain} options={skills.map(skill => ({ value: skill.id, label: skill.name }))} /></label><label><span>{t('plugins')}</span><Select mode="multiple" aria-label={t('plugins')} placeholder={t('selectPlugins')} value={selectedPlugins} maxCount={4} maxTagCount="responsive" onChange={setPluginIds} disabled={submitting || !!uncertain} options={plugins.filter(plugin => plugin.enabled).map(plugin => ({ value: plugin.id, label: plugin.name }))} /></label></div>{selectedMode === 'readonly' && selectedPlugins.length > 0 && <p>{t('readonlyPlugins')}</p>}<Button size="small" type="link" onClick={() => setExtensionsOpen(true)}>{t('manageExtensions')}</Button></details></>}
+          {!taskId && <details className="ai-task-extension-picker"><summary><ApiOutlined />{t('taskExtensions')}<span>{selectedSkills.length + selectedPlugins.length ? t('extensionsSelected', { count: selectedSkills.length + selectedPlugins.length }) : t('optional')}</span></summary><div className="ai-composer-targets"><label><span>Skills</span><Select mode="multiple" aria-label="Skills" placeholder={t('selectSkills')} value={selectedSkills} maxCount={8} maxTagCount="responsive" onChange={setSkillIds} disabled={submitting || !!uncertain} options={skills.map(skill => ({ value: skill.id, label: skill.name }))} /></label><label><span>{t('plugins')}</span><Select mode="multiple" aria-label={t('plugins')} placeholder={t('selectPlugins')} value={selectedPlugins} maxCount={4} maxTagCount="responsive" onChange={setPluginIds} disabled={submitting || !!uncertain} options={plugins.filter(plugin => plugin.enabled).map(plugin => ({ value: plugin.id, label: plugin.name }))} /></label></div>{selectedMode === 'readonly' && selectedPlugins.length > 0 && <p>{t('readonlyPlugins')}</p>}<Button size="small" type="link" onClick={() => setExtensionsOpen(true)}>{t('manageExtensions')}</Button></details>}
           {!taskId && (extensionsError || extensionsUnavailable) && <Alert type="warning" title={t(extensionsError ? 'extensionsLoadFailed' : 'extensionsUnavailable')} action={extensionsError ? <Button size="small" onClick={() => { void readMetadata(); }}>{t('retry')}</Button> : undefined} />}
           {!taskId && selectedProviderId && (!chosenProvider?.enabled || !chosenProvider.has_api_key) && enabledProviders.length > 0 && <Alert type="warning" title={t('providerUnavailable')} />}
           {!taskId && !metadataLoading && !enabledProviders.length && <Alert type="info" title={t('noProvider')} action={<Button onClick={() => setSettings(true)}>{t('addProvider')}</Button>} />}
@@ -451,7 +468,21 @@ export default function AI() {
             if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();
             if (!event.repeat && !submitting && !actionBusy && !uncertain) void send();
-          }} placeholder={t(taskId ? 'followupPlaceholder' : selectedScope === 'fleet' ? 'fleetPlaceholder' : 'placeholder')} autoSize={{ minRows: 2, maxRows: 3 }} maxLength={16000} disabled={submitting || !!uncertain} /><small id="ai-send-shortcut" className="ai-send-shortcut">{t('sendShortcut')}</small><div className="ai-composer-footer"><p><SafetyCertificateOutlined />{currentTask ? t(currentTask.scope === 'fleet' ? 'shareFleetSelected' : 'shareSelected', { server: currentTask.server_name, provider: currentTask.provider_name }) : selectedScope === 'fleet' && chosenProvider ? t('shareFleetSelected', { provider: chosenProvider.name }) : chosenServer && chosenProvider ? t('shareSelected', { server: chosenServer.name, provider: chosenProvider.name }) : t('shareHint')}</p><Button type="primary" icon={<SendOutlined />} aria-label={t(taskId ? 'followup' : 'submit')} aria-busy={submitting} loading={submitting} disabled={submitting || actionBusy || !!uncertain || !prompt.trim() || (!taskId && ((selectedScope === 'server' && !chosenServer) || !chosenProvider?.enabled || !chosenProvider.has_api_key || extensionsUnavailable))} onClick={() => { void send(); }}>{t(taskId ? 'followup' : 'submit')}</Button></div></> : currentTask ? <p className="ai-composer-state">{t(activeStatuses.includes(currentTask.status) ? currentTask.status === 'awaiting_input' ? 'waiting' : 'working' : 'readOnly')}</p> : null}
+          }} placeholder={t(taskId ? 'followupPlaceholder' : selectedScope === 'fleet' ? 'fleetPlaceholder' : 'placeholder')} autoSize={{ minRows: 2, maxRows: 3 }} maxLength={16000} disabled={submitting || !!uncertain} />
+          <div className="ai-composer-footer">
+            <div className="ai-composer-controls">
+              <label className={`ai-composer-mode${selectedMode === 'automatic' ? ' automatic' : ''}`}>
+                <SafetyCertificateOutlined aria-hidden="true" />
+                <select aria-label={t('approvalMode')} value={selectedMode} onChange={event => chooseApprovalMode(event.target.value as AIApprovalMode)} disabled={submitting || actionBusy || !!uncertain}>
+                  {approvalModes.map((mode, index) => <option key={mode} value={mode} disabled={index > modeLimit}>{t(`mode_${mode}`)}{index > modeLimit ? ` · ${t('modeNewTask')}` : ''}</option>)}
+                </select>
+              </label>
+              <small id="ai-send-shortcut" className="ai-send-shortcut">{t('sendShortcut')}</small>
+            </div>
+            <Button type="primary" icon={<SendOutlined />} aria-label={t(taskId ? 'followup' : 'submit')} aria-busy={submitting} loading={submitting} disabled={submitting || actionBusy || !!uncertain || !prompt.trim() || (!taskId && ((selectedScope === 'server' && !chosenServer) || !chosenProvider?.enabled || !chosenProvider.has_api_key || extensionsUnavailable))} onClick={() => { void send(); }}>{t(taskId ? 'followup' : 'submit')}</Button>
+          </div>
+          <p className={`ai-mode-explanation${selectedMode === 'automatic' ? ' automatic' : ''}`}>{t(`modeHint_${selectedMode}`)}</p>
+          <p className="ai-share-hint"><SafetyCertificateOutlined />{currentTask ? t(currentTask.scope === 'fleet' ? 'shareFleetSelected' : 'shareSelected', { server: currentTask.server_name, provider: currentTask.provider_name }) : selectedScope === 'fleet' && chosenProvider ? t('shareFleetSelected', { provider: chosenProvider.name }) : chosenServer && chosenProvider ? t('shareSelected', { server: chosenServer.name, provider: chosenProvider.name }) : t('shareHint')}</p></> : currentTask ? <p className="ai-composer-state">{t(activeStatuses.includes(currentTask.status) ? currentTask.status === 'awaiting_input' ? 'waiting' : 'working' : 'readOnly')}</p> : null}
           <small className="ai-background-note">{t('leaveHint')}{currentTask && canCancel ? ` ${t('cancelHint')}` : ''}</small>
         </div>
       </section>

@@ -44,6 +44,7 @@ type AITask struct {
 	CreatedAt           time.Time            `json:"created_at"`
 	UpdatedAt           time.Time            `json:"updated_at"`
 	ApprovalMode        string               `json:"approval_mode"`
+	InitialApprovalMode string               `json:"initial_approval_mode"`
 	Options             json.RawMessage      `json:"-"`
 	Skills              []AITaskExtensionRef `json:"skills"`
 	Plugins             []AITaskExtensionRef `json:"plugins"`
@@ -79,11 +80,11 @@ type AIAction struct {
 	CompletedAt      *time.Time      `json:"completed_at,omitempty"`
 }
 
-const aiTaskColumns = `id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,status,error,messages,target_fingerprint,provider_fingerprint,worker_id,steps,prompt_tokens,completion_tokens,created_at,updated_at,approval_mode,options,scope`
+const aiTaskColumns = `id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,status,error,messages,target_fingerprint,provider_fingerprint,worker_id,steps,prompt_tokens,completion_tokens,created_at,updated_at,approval_mode,options,scope,COALESCE(initial_approval_mode,approval_mode)`
 
 func scanAITask(row interface{ Scan(...any) error }) (AITask, error) {
 	var t AITask
-	err := row.Scan(&t.ID, &t.UserID, &t.ServerID, &t.ServerName, &t.ServerType, &t.ProviderID, &t.ProviderName, &t.Model, &t.RequestID, &t.Prompt, &t.Status, &t.Error, &t.Messages, &t.TargetFingerprint, &t.ProviderFingerprint, &t.WorkerID, &t.Steps, &t.PromptTokens, &t.CompletionTokens, &t.CreatedAt, &t.UpdatedAt, &t.ApprovalMode, &t.Options, &t.Scope)
+	err := row.Scan(&t.ID, &t.UserID, &t.ServerID, &t.ServerName, &t.ServerType, &t.ProviderID, &t.ProviderName, &t.Model, &t.RequestID, &t.Prompt, &t.Status, &t.Error, &t.Messages, &t.TargetFingerprint, &t.ProviderFingerprint, &t.WorkerID, &t.Steps, &t.PromptTokens, &t.CompletionTokens, &t.CreatedAt, &t.UpdatedAt, &t.ApprovalMode, &t.Options, &t.Scope, &t.InitialApprovalMode)
 	if err == nil {
 		_, err = t.DecodeOptions()
 	}
@@ -106,6 +107,7 @@ func CreateAITask(ctx context.Context, db *sql.DB, t *AITask) error {
 	if t.ApprovalMode == "" {
 		t.ApprovalMode = "standard"
 	}
+	t.InitialApprovalMode = t.ApprovalMode
 	if len(t.Options) == 0 {
 		t.Options = json.RawMessage(`{}`)
 	}
@@ -157,7 +159,7 @@ func CreateAITask(ctx context.Context, db *sql.DB, t *AITask) error {
 	}
 	t.ID = uuid.New()
 	t.Status = "queued"
-	err = tx.QueryRowContext(ctx, `INSERT INTO ai_tasks(id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,messages,target_fingerprint,provider_fingerprint,approval_mode,options,scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING created_at,updated_at`, t.ID, t.UserID, t.ServerID, t.ServerName, t.ServerType, t.ProviderID, t.ProviderName, t.Model, t.RequestID, t.Prompt, []byte(t.Messages), t.TargetFingerprint, t.ProviderFingerprint, t.ApprovalMode, []byte(t.Options), t.Scope).Scan(&t.CreatedAt, &t.UpdatedAt)
+	err = tx.QueryRowContext(ctx, `INSERT INTO ai_tasks(id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,messages,target_fingerprint,provider_fingerprint,approval_mode,initial_approval_mode,options,scope) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14,$15,$16) RETURNING created_at,updated_at`, t.ID, t.UserID, t.ServerID, t.ServerName, t.ServerType, t.ProviderID, t.ProviderName, t.Model, t.RequestID, t.Prompt, []byte(t.Messages), t.TargetFingerprint, t.ProviderFingerprint, t.ApprovalMode, []byte(t.Options), t.Scope).Scan(&t.CreatedAt, &t.UpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -334,16 +336,33 @@ func DecideAIAction(ctx context.Context, db *sql.DB, id, action, user uuid.UUID,
 	return GetAITask(ctx, db, id, user)
 }
 
-func aiFollowupHash(message string) string {
+func aiFollowupHash(message, mode string) string {
+	if mode != "" {
+		message += "\x00" + mode
+	}
 	digest := sha256.Sum256([]byte(message))
 	return hex.EncodeToString(digest[:])
+}
+
+func aiFollowupMode(modes []string) (string, error) {
+	if len(modes) == 0 || len(modes) == 1 && modes[0] == "" {
+		return "", nil
+	}
+	if len(modes) != 1 || aiApprovalModeRank(modes[0]) < 0 {
+		return "", ErrAITaskOptions
+	}
+	return modes[0], nil
 }
 
 // FindAITaskMessageRequest verifies ownership first. Already accepted retries
 // must succeed even if a provider was since disabled/deleted or a host changed:
 // they only return existing state, never resume or start another action.
-func FindAITaskMessageRequest(ctx context.Context, db *sql.DB, id, user, request uuid.UUID, message string) (AITask, bool, error) {
+func FindAITaskMessageRequest(ctx context.Context, db *sql.DB, id, user, request uuid.UUID, message string, modes ...string) (AITask, bool, error) {
 	task, err := GetAITask(ctx, db, id, user)
+	if err != nil {
+		return AITask{}, false, err
+	}
+	mode, err := aiFollowupMode(modes)
 	if err != nil {
 		return AITask{}, false, err
 	}
@@ -355,14 +374,18 @@ func FindAITaskMessageRequest(ctx context.Context, db *sql.DB, id, user, request
 	if err != nil {
 		return AITask{}, false, err
 	}
-	if digest != "" && digest != aiFollowupHash(message) {
+	if digest != "" && digest != aiFollowupHash(message, mode) {
 		return AITask{}, true, ErrAIRequestConflict
 	}
 	return task, true, nil
 }
 
 // Follow-ups carry a separate idempotency key and cannot alter a pending action.
-func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID, message string) (AITask, error) {
+func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID, message string, modes ...string) (AITask, error) {
+	mode, err := aiFollowupMode(modes)
+	if err != nil {
+		return AITask{}, err
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return AITask{}, err
@@ -379,7 +402,7 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	var digest string
 	err = tx.QueryRowContext(ctx, `SELECT message_hash FROM ai_task_messages WHERE task_id=$1 AND request_id=$2`, id, request).Scan(&digest)
 	if err == nil {
-		if digest != "" && digest != aiFollowupHash(message) {
+		if digest != "" && digest != aiFollowupHash(message, mode) {
 			return t, ErrAIRequestConflict
 		}
 		return t, nil
@@ -389,6 +412,22 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	}
 	if t.Status != "completed" && t.Status != "awaiting_input" {
 		return t, ErrAITaskConflict
+	}
+	nextMode := t.ApprovalMode
+	if mode != "" {
+		if aiApprovalModeRank(mode) > aiApprovalModeRank(t.InitialApprovalMode) {
+			return t, ErrAIApprovalModeLimit
+		}
+		nextMode = mode
+	}
+	if nextMode != t.ApprovalMode {
+		var pending bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ai_actions WHERE task_id=$1 AND status IN ('pending','approved','running'))`, id).Scan(&pending); err != nil {
+			return t, err
+		}
+		if pending {
+			return t, ErrAITaskConflict
+		}
 	}
 	if t.Steps >= 24 {
 		return t, ErrAITaskStepLimit
@@ -413,10 +452,10 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	if len(t.Messages)+len(msg) > 256*1024 {
 		return t, ErrAIConversationLimit
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE ai_tasks SET messages=messages||jsonb_build_array($2::jsonb),status='queued',error='',updated_at=NOW() WHERE id=$1`, id, string(msg)); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE ai_tasks SET messages=messages||jsonb_build_array($2::jsonb),initial_approval_mode=COALESCE(initial_approval_mode,approval_mode),approval_mode=$3,status='queued',error='',updated_at=NOW() WHERE id=$1`, id, string(msg), nextMode); err != nil {
 		return t, err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO ai_task_messages(task_id,request_id,message_hash) VALUES($1,$2,$3)`, id, request, aiFollowupHash(message)); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO ai_task_messages(task_id,request_id,message_hash) VALUES($1,$2,$3)`, id, request, aiFollowupHash(message, mode)); err != nil {
 		return t, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO ai_events(task_id,kind,content) VALUES($1,'user',$2)`, id, message); err != nil {

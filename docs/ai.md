@@ -47,7 +47,7 @@ SSH 与 Linux / Windows Agent 使用相同执行通道；远端操作权限由�
 
 ## 自动执行与确认
 
-新任务默认使用“标准”，每个任务的审批等级创建后固定，补充消息不能提高权限。
+新任务默认使用“标准”，可在输入框左下角选择审批等级。已完成或等待输入的对话可以在发送补充消息前切换审批等级，选择范围以该任务创建时的授权等级为上限，新的等级随消息一起保存。执行中或等待审批的操作继续遵循其原有审批等级。
 
 | 等级 | 行为 |
 | --- | --- |
@@ -124,13 +124,13 @@ API Key 使用当前实例的 `ENCRYPTION_KEY` 加密存储，只由后端调用
 | `GET /api/ai/tasks?limit=30&before=...` | `{tasks,next_cursor}`；`before` 使用上一页返回的不透明游标，最多 50 条 |
 | `GET /api/ai/tasks/:id` | `{task,events,actions}`；不返回内部模型会话、reasoning 或连接指纹 |
 | `POST /api/ai/tasks/:id/cancel` | 返回任务；正在执行时先进入 `cancel_requested` |
-| `POST /api/ai/tasks/:id/messages` | `{message,request_id}`；仅已完成或等待输入的任务可继续 |
+| `POST /api/ai/tasks/:id/messages` | `{message,request_id,approval_mode?}`；仅已完成或等待输入的任务可继续，省略审批等级时沿用当前等级 |
 | `POST /api/ai/tasks/:id/actions/:action_id/decision` | `{decision:"approve"}` 或 `{decision:"reject"}`；不接受替换命令或其他参数 |
 
 任务说明和补充消息最多 16,000 UTF-8 字节。中断或执行结果不明的任务不能直接续跑。
 审批、取消与执行开始均通过数据库状态比较处理；失败或重复决策返回冲突，客户端需刷新当前状态。
 同一个新任务请求 ID 只能重试相同的服务器、模型配置和任务文本；变更内容必须使用新的 ID，否则返回冲突。
-任务范围、审批等级和所选扩展 ID 同样参与幂等校验。任务返回 `scope`、`approval_mode`、`skills:[{id,name}]`、`plugins:[{id,name}]`，不返回内部指纹或 Skill 内容快照。整个面板任务的 `server_id` 为零 UUID、`server_type=panel`，前端按 scope 展示范围，不能将其作为远程服务器使用。
+任务范围、审批等级和所选扩展 ID 同样参与幂等校验。补充消息的审批等级也参与其请求幂等校验。任务返回 `scope`、`approval_mode`、`initial_approval_mode`、`skills:[{id,name}]`、`plugins:[{id,name}]`，不返回内部指纹或 Skill 内容快照。整个面板任务的 `server_id` 为零 UUID、`server_type=panel`，前端按 scope 展示范围，不能将其作为远程服务器使用。
 补充消息同样绑定请求 ID 和内容摘要；已受理的重试只返回原任务，即使模型配置或服务器随后变化，也不会重新执行。
 模型返回无效工具参数不会额外消耗模型步骤。对话达到容量上限后会停止任务，已经完成的操作仍保留真实结果。
 

@@ -322,6 +322,22 @@ func (w *AITaskWorker) process(ctx context.Context, t *models.AITask) error {
 	if err != nil {
 		return err
 	}
+	if len(messages) > 0 && messages[0].Role == "system" && messages[len(messages)-1].Role == "user" {
+		options, err := t.DecodeOptions()
+		if err != nil {
+			return err
+		}
+		// Each new user turn uses the saved level and original extension snapshot.
+		configured, err := initialAIConfiguredMessages(server, t.Prompt, t.ApprovalMode, options)
+		if err != nil {
+			return err
+		}
+		var initial []AIMessage
+		if err := json.Unmarshal(configured, &initial); err != nil {
+			return err
+		}
+		messages[0] = initial[0]
+	}
 	catalog, tools, secrets, err := w.taskToolCatalog(ctx, *t, server, provider)
 	if err != nil {
 		return err
@@ -612,8 +628,8 @@ func (w *AITaskWorker) Create(ctx context.Context, user, serverID, providerID, r
 	return task, err
 }
 
-func (w *AITaskWorker) Continue(ctx context.Context, user, id, request uuid.UUID, message string) (models.AITask, error) {
-	task, accepted, err := models.FindAITaskMessageRequest(ctx, w.db.Raw, id, user, request, message)
+func (w *AITaskWorker) Continue(ctx context.Context, user, id, request uuid.UUID, message string, modes ...string) (models.AITask, error) {
+	task, accepted, err := models.FindAITaskMessageRequest(ctx, w.db.Raw, id, user, request, message, modes...)
 	if err != nil {
 		return models.AITask{}, err
 	}
@@ -631,7 +647,7 @@ func (w *AITaskWorker) Continue(ctx context.Context, user, id, request uuid.UUID
 	if aiKnownSecret(message, server, provider, pluginSecrets(plugins)...) {
 		return models.AITask{}, ErrAISecretInput
 	}
-	task, err = models.ContinueAITask(ctx, w.db.Raw, id, user, request, message)
+	task, err = models.ContinueAITask(ctx, w.db.Raw, id, user, request, message, modes...)
 	if err == nil {
 		w.Wake()
 	}

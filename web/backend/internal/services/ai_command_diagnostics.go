@@ -305,8 +305,12 @@ func aiLinuxDiagnostic(words []string) ([]string, bool) {
 	args := words[1:]
 	ok := false
 	switch words[0] {
-	case "true", "false", "whoami", "id", "uptime", "nproc":
+	case "true", "false", "whoami", "id":
 		ok = len(args) == 0
+	case "uptime":
+		ok = aiAllOptions(args, "-p -s --pretty --since")
+	case "nproc":
+		ok = aiAllOptions(args, "--all")
 	case "uname":
 		ok = aiAllOptions(args, "-a -s -r -m -n -v -p -i -o -srm --all --kernel-name --kernel-release --machine")
 	case "hostname":
@@ -314,11 +318,13 @@ func aiLinuxDiagnostic(words []string) ([]string, bool) {
 	case "date":
 		ok = aiAllOptions(args, "-u --utc -R --rfc-email --iso-8601 --iso-8601=seconds")
 	case "free":
-		ok = aiAllOptions(args, "-h -m -g -k -b -w -t --human --mega --giga --wide --total")
+		ok = aiAllOptions(args, "-h -m -g -k -b -w -t -hw -wh -ht -th --human --mega --giga --wide --total --si")
+	case "vmstat":
+		ok = aiAllOptions(args, "-s -w --stats --wide")
 	case "df":
 		ok = true
 		for i := 0; i < len(args); i++ {
-			if aiIn(args[i], "-h -H -T -hT -Th -i -a -l -P --human-readable --print-type --inodes --local /") {
+			if aiIn(args[i], "-h -H -T -hT -Th -hi -ih -i -a -l -P -k -m --human-readable --print-type --inodes --local --total --si / /var /var/log /tmp /home /boot") {
 				continue
 			}
 			if (args[i] == "-x" || args[i] == "-t") && i+1 < len(args) && aiIn(args[i+1], "tmpfs devtmpfs overlay squashfs ext4 xfs btrfs nfs nfs4") {
@@ -338,7 +344,28 @@ func aiLinuxDiagnostic(words []string) ([]string, bool) {
 		ok = len(args) >= 1 && aiIn(args[0], "address addr a link route r") && (len(args) == 1 || len(args) == 2 && aiIn(args[1], "show list"))
 	case "ps":
 		// Process arguments and environment may contain unknown credentials.
-		ok = len(args) == 2 && aiIn(args[0], "-eo -o") && aiColumns(args[1], "pid ppid user stat pcpu pmem comm etime time rss vsz nlwp")
+		const fields = "pid ppid user stat pcpu pmem comm etime time rss vsz nlwp %cpu %mem"
+		if len(args) >= 3 && args[0] == "-e" && args[1] == "-o" {
+			args = args[1:]
+		}
+		if len(args) < 2 || !aiIn(args[0], "-eo -o") || !aiColumns(args[1], fields) {
+			return nil, false
+		}
+		if len(args) == 2 {
+			return words, true
+		}
+		if len(args) != 3 || !strings.HasPrefix(args[2], "--sort=") {
+			return nil, false
+		}
+		for _, field := range strings.Split(strings.TrimPrefix(args[2], "--sort="), ",") {
+			if strings.HasPrefix(field, "+") || strings.HasPrefix(field, "-") {
+				field = field[1:]
+			}
+			if !aiIn(field, fields) {
+				return nil, false
+			}
+		}
+		ok = true
 	case "lsblk":
 		ok = aiAllOptions(args, "-a -f -l -n -p -b --all --fs --list --noheadings --paths --bytes")
 	case "cat":
@@ -363,18 +390,21 @@ func aiLinuxDiagnosticFilter(words []string) bool {
 	args := words[1:]
 	switch words[0] {
 	case "head", "tail":
+		if len(args) == 1 {
+			return strings.HasPrefix(args[0], "-") && aiCount(args[0][1:])
+		}
 		return len(args) == 0 || len(args) == 2 && aiIn(args[0], "-n -c --lines --bytes") && aiCount(args[1])
 	case "wc":
 		return aiAllOptions(args, "-l -w -c -m --lines --words --bytes --chars")
 	case "sort":
-		return aiAllOptions(args, "-n -r -u -h --numeric-sort --reverse --unique --human-numeric-sort")
+		return aiAllOptions(args, "-n -r -u -h -nr -rn -hr -rh --numeric-sort --reverse --unique --human-numeric-sort")
 	case "uniq":
 		return aiAllOptions(args, "-c -d -u --count --repeated --unique")
 	case "grep":
 		pattern := false
 		for i := 0; i < len(args); i++ {
 			arg := args[i]
-			if !pattern && aiIn(arg, "-i -v -n -c -E -F -w -x --ignore-case --invert-match --line-number --count --extended-regexp --fixed-strings --word-regexp --line-regexp") {
+			if !pattern && aiIn(arg, "-i -v -n -c -E -F -w -x -Ei -iE -Fi -iF -iv -vi -in -ni -Ev -vE --ignore-case --invert-match --line-number --count --extended-regexp --fixed-strings --word-regexp --line-regexp") {
 				continue
 			}
 			if !pattern && (arg == "-m" || arg == "--max-count") && i+1 < len(args) && aiCount(args[i+1]) {
@@ -427,7 +457,7 @@ func aiWindowsDiagnostic(words []string) ([]string, bool) {
 func aiWindowsDiagnosticFilter(words []string) bool {
 	args := words[1:]
 	if len(args) == 0 {
-		return false
+		return strings.EqualFold(words[0], "Format-Table")
 	}
 	switch strings.ToLower(words[0]) {
 	case "select-object", "format-table":
@@ -441,7 +471,7 @@ func aiWindowsDiagnosticFilter(words []string) bool {
 				i++
 				continue
 			}
-			if (arg == "-autosize" || arg == "-hidetableheaders") && strings.EqualFold(words[0], "Format-Table") {
+			if aiIn(arg, "-autosize -hidetableheaders -wrap") && strings.EqualFold(words[0], "Format-Table") {
 				continue
 			}
 			if !aiColumns(args[i], aiWindowsProperties) {
