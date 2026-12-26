@@ -4,8 +4,6 @@
 
 基于 Web 的服务器监控平台，支持实时 SSH 终端。
 
-使用 Claude Code & DeepSeek-v4-pro 构建
-
 ---
 
 ## 在线站点
@@ -34,24 +32,26 @@
 
 ## 主要功能
 
-| 模块 | 能力 |
-|---|---|
-| 服务器面板 | 卡片 / 列表双视图（记忆选择）、搜索、按标签与在线 / 离线 / 待采集状态筛选；告警、高资源占用、30 天内到期快捷筛选；按 CPU / 内存 / 磁盘 / 运行时长 / 到期时间排序 |
-| 概览指标 | 总数与采集状态、平均 CPU 与内存、在线内存 / 磁盘容量与网络总速率、有效样本覆盖数量、按月折算并换算币种的支出汇总 |
-| 机器详情 | 资源指标磁贴、CPU / 内存 / 网络 / 磁盘 I/O / 负载 / 延迟六组图表（自适应单位、随明暗主题切换）、时间范围预设与自定义区间、历史数据导出 CSV |
-| 告警中心 | 阈值规则 + 告警时间线，支持 Telegram、企业微信、钉钉、SMTP 邮件和 Webhook 渠道、测试发送、投递记录与失败重试 |
-| 批量操作 | 多选服务器后批量打/去标签、批量删除、导出资产清单 CSV、在最多 50 台上并发执行同一条命令并逐台查看结果 |
-| 进程管理 | 详情页实时进程表，可按 PID / 用户 / CPU / 内存 / RSS / 运行时长排序，支持搜索、暂停自动刷新、结束进程（SIGTERM / SIGKILL） |
-| 可用性统计 | 24 小时 / 7 天 / 30 天观测可用率，30 天每日条带与中断记录，概览页展示全站均值，公开状态页展示 30 天 SLA |
-| 服务与端口 | 详情页 systemd 单元列表（失败优先）与启动/停止/重启/重载，以及监听端口表并按监听地址标注可达范围 |
-| 运维操作 | SSH 网页终端、Docker 容器管理（启停 / 日志 / 交互终端、CPU / 内存 / 磁盘占用）、SSH 凭据集中管理、备注 |
-| Agent 接入 | Linux / Windows 主动出站接入，保留终端、文件和主机管理能力；支持登记、升级、撤销与卸载 |
-| 网络质量 | 自选面板或已管理主机为探测点，独立 ICMP 包计数、丢包/RTT 历史与多探测点对比 |
-| 日志排障 | journald 时间/服务/级别/字面关键词查询、Docker 双流日志、游标短轮询；告警和服务一键带上下文跳转 |
-| 配置备份 | 密码加密导出与预览恢复，可选包含凭据；跨实例重建关联，导入默认私有并暂停自动任务 |
-| AI 助手 | 全账号监控分析、历史趋势与告警规则联动；多供应商及 CPA 接入、模型同步、Markdown、三级审批、Skills 与 MCP HTTP 插件 |
-| 账号安全 | 修改密码，并即时登出其他设备上的会话 |
-| 公开状态页 | 逐台选择公开，显示真实名称与健康指标；丢包只展示真实本地探测结果，无数据时显示「—」 |
+| 模块 | 能力 | 截图 |
+|---|---|---|
+| 服务器面板 | 卡片 / 列表双视图（记忆选择）、搜索、按标签与在线 / 离线 / 待采集状态筛选；告警、高资源占用、30 天内到期快捷筛选；按 CPU / 内存 / 磁盘 / 运行时长 / 到期时间排序 | [服务器卡片](docs/screenshots/web/zh/dashboard.webp) · [列表与批量选择](docs/screenshots/web/zh/batch.webp) |
+| 概览指标 | 总数与采集状态、平均 CPU 与内存、在线内存 / 磁盘容量与网络总速率、有效样本覆盖数量、按月折算并换算币种的支出汇总 | [概览指标](docs/screenshots/web/zh/overview.webp) |
+| 机器详情 | 资源指标磁贴、CPU / 内存 / 网络 / 磁盘 I/O / 负载 / 延迟图表（自适应单位、随明暗主题切换）、时间范围预设与自定义区间、历史数据导出 CSV | [历史图表](docs/screenshots/web/zh/server-detail.webp) |
+| 告警中心 | 阈值规则 + 告警时间线，支持 Telegram、企业微信、钉钉、SMTP 邮件和 Webhook 渠道、测试发送、投递记录与失败重试 | [告警时间线](docs/screenshots/web/zh/alerts.webp) · [阈值规则](docs/screenshots/web/zh/alert-rules.webp) · [通知渠道](docs/screenshots/web/zh/notification-channels.webp) · [投递记录](docs/screenshots/web/zh/notifications.webp) |
+| 批量操作 | 多选服务器后批量打/去标签、批量删除、导出资产清单 CSV、在最多 50 台上并发执行同一条命令并逐台查看结果 | [列表与批量选择](docs/screenshots/web/zh/batch.webp) |
+| 进程管理 | 详情页实时进程表，可按 PID / 用户 / CPU / 内存 / RSS / 运行时长排序，支持搜索、暂停自动刷新、结束进程（SIGTERM / SIGKILL） | [进程列表](docs/screenshots/web/zh/processes.webp) |
+| 可用性统计 | 24 小时 / 7 天 / 30 天观测可用率，30 天每日条带与中断记录，概览页展示全站均值，公开状态页展示 30 天 SLA | [可用率与中断](docs/screenshots/web/zh/availability.webp) |
+| 服务与端口 | 详情页 systemd 单元列表（失败优先）与启动/停止/重启/重载，以及监听端口表并按监听地址标注可达范围 | [服务](docs/screenshots/web/zh/services.webp) · [监听端口](docs/screenshots/web/zh/ports.webp) |
+| 运维操作 | SSH 网页终端、Docker 容器管理（启停 / 日志 / 交互终端、CPU / 内存 / 磁盘占用）、SSH 凭据集中管理、备注 | [SSH 终端](docs/screenshots/web/zh/ssh-terminal.webp) · [Docker 容器](docs/screenshots/web/zh/docker.webp) · [SSH 凭据](docs/screenshots/web/zh/credentials.webp) |
+| Agent 接入 | Linux / Windows 主动出站接入，保留终端、文件和主机管理能力；支持登记、升级、撤销与卸载 | [Agent 状态](docs/screenshots/web/zh/agent.webp) |
+| 网络质量 | 自选面板或已管理主机为探测点，独立 ICMP 包计数、丢包/RTT 历史与多探测点对比 | [网络趋势](docs/screenshots/web/zh/network.webp) |
+| 日志排障 | journald 时间/服务/级别/字面关键词查询、Docker 双流日志、游标短轮询；告警和服务一键带上下文跳转 | [主机日志](docs/screenshots/web/zh/logs.webp) |
+| 配置备份 | 密码加密导出与预览恢复，可选包含凭据；跨实例重建关联，导入默认私有并暂停自动任务 | [备份与恢复预览](docs/screenshots/web/zh/backups.webp) |
+| AI 助手 | 全账号监控分析、历史趋势与告警规则联动；多供应商及 CPA 接入、模型同步、Markdown、三级审批、Skills 与 MCP HTTP 插件 | [AI 分析](docs/screenshots/web/zh/ai.webp) · [模型服务](docs/screenshots/web/zh/ai-providers.webp) |
+| 账号安全 | 修改密码，并即时登出其他设备上的会话 | [账号安全设置](docs/screenshots/web/zh/account-security.webp) · [登录历史](docs/screenshots/web/zh/login-history.webp) · [会话过期提示](docs/screenshots/web/zh/session-expired.webp) |
+| 公开状态页 | 逐台选择公开，显示真实名称与健康指标；丢包只展示真实本地探测结果，无数据时显示「—」 | [公开状态页](docs/screenshots/web/zh/public-status.webp) |
+| 文件管理 | 浏览主机或容器目录，编辑 UTF-8 文本，上传和下载文件 | [文件浏览](docs/screenshots/web/zh/file-browser.webp) · [文本编辑](docs/screenshots/web/zh/files.webp) |
+| 自动续期 | 符合观测可用率与在线条件时自动顺延到期日，可按服务器关闭 | [自动续期设置](docs/screenshots/web/zh/expiry-renewal.webp) |
 
 ### Agent、网络、日志与备份
 
@@ -247,20 +247,106 @@ npm install && npm run dev
 
 ## 效果图
 
-2026-10-18 更新，截取自实际运行的 Web 界面；连接地址和凭据名称已遮盖。
+截图来自实际运行的 Web 界面，使用演示服务器与示例数据。点击图片可查看原尺寸。
 
-| 主页 / 仪表盘 |
-|:---:|
-| ![服务器总览：实时指标、资源汇总、快捷筛选与服务器卡片](docs/screenshots/dashboard.png) |
+<details open>
+<summary>服务器总览</summary>
 
-| 机器详情 | SSH 终端 |
-|:---:|:---:|
-| ![机器详情：资源指标、历史曲线与运维标签页](docs/screenshots/server-detail.png) | ![已连接的 SSH 终端：运行时间、内存、磁盘与操作系统信息](docs/screenshots/ssh-terminal.png) |
+| 服务器卡片 | 概览指标 |
+| :---: | :---: |
+| [![服务器卡片与状态筛选](docs/screenshots/web/zh/dashboard.webp)](docs/screenshots/web/zh/dashboard.webp) | [![全站在线资源、样本覆盖与月度支出](docs/screenshots/web/zh/overview.webp)](docs/screenshots/web/zh/overview.webp) |
 
-| 公开探针 / 服务状态页 |
-|:---:|
-| ![公开状态页：全站概览与真实服务器健康指标](docs/screenshots/public-status.png) |
+| 历史图表 | 可用率与中断 |
+| :---: | :---: |
+| [![单台机器的资源指标与历史图表](docs/screenshots/web/zh/server-detail.webp)](docs/screenshots/web/zh/server-detail.webp) | [![24 小时、7 天、30 天可用率和中断记录](docs/screenshots/web/zh/availability.webp)](docs/screenshots/web/zh/availability.webp) |
 
+| 列表与批量选择 | 自动续期设置 |
+| :---: | :---: |
+| [![勾选多台服务器后的批量操作栏](docs/screenshots/web/zh/batch.webp)](docs/screenshots/web/zh/batch.webp) | [![服务器编辑表单中的自动顺延与公开设置](docs/screenshots/web/zh/expiry-renewal.webp)](docs/screenshots/web/zh/expiry-renewal.webp) |
+
+</details>
+
+<details>
+<summary>告警与通知</summary>
+
+| 告警时间线 | 阈值规则 |
+| :---: | :---: |
+| [![进行中的告警与阈值事件](docs/screenshots/web/zh/alerts.webp)](docs/screenshots/web/zh/alerts.webp) | [![按指标、阈值、持续时长配置的告警规则](docs/screenshots/web/zh/alert-rules.webp)](docs/screenshots/web/zh/alert-rules.webp) |
+
+| 通知渠道 | 投递记录 |
+| :---: | :---: |
+| [![Telegram、邮件与 Webhook 渠道配置](docs/screenshots/web/zh/notification-channels.webp)](docs/screenshots/web/zh/notification-channels.webp) | [![通知投递状态、尝试次数与失败重试](docs/screenshots/web/zh/notifications.webp)](docs/screenshots/web/zh/notifications.webp) |
+
+</details>
+
+<details>
+<summary>主机与容器运维</summary>
+
+| 进程列表 | 服务 |
+| :---: | :---: |
+| [![支持排序、搜索与控制的实时进程列表](docs/screenshots/web/zh/processes.webp)](docs/screenshots/web/zh/processes.webp) | [![systemd 单元状态与启动、停止、重启、重载操作](docs/screenshots/web/zh/services.webp)](docs/screenshots/web/zh/services.webp) |
+
+| 监听端口 | Agent 状态 |
+| :---: | :---: |
+| [![监听地址、进程与可达范围](docs/screenshots/web/zh/ports.webp)](docs/screenshots/web/zh/ports.webp) | [![已连接的 Windows Agent 及其版本、运行身份和管理按钮](docs/screenshots/web/zh/agent.webp)](docs/screenshots/web/zh/agent.webp) |
+
+| Docker 容器 | SSH 终端 |
+| :---: | :---: |
+| [![容器状态、资源占用和运维操作](docs/screenshots/web/zh/docker.webp)](docs/screenshots/web/zh/docker.webp) | [![在浏览器中查看命令输出的 SSH 终端](docs/screenshots/web/zh/ssh-terminal.webp)](docs/screenshots/web/zh/ssh-terminal.webp) |
+
+| SSH 凭据 |
+| :---: |
+| [![可在多台服务器间复用的 SSH 凭据](docs/screenshots/web/zh/credentials.webp)](docs/screenshots/web/zh/credentials.webp) |
+
+</details>
+
+<details>
+<summary>网络与日志</summary>
+
+| 网络趋势 | 主机日志 |
+| :---: | :---: |
+| [![对比不同探测点的延迟和丢包](docs/screenshots/web/zh/network.webp)](docs/screenshots/web/zh/network.webp) | [![按服务和时间范围查询 journald 日志](docs/screenshots/web/zh/logs.webp)](docs/screenshots/web/zh/logs.webp) |
+
+</details>
+
+<details>
+<summary>文件与备份</summary>
+
+| 文件浏览 | 文本编辑 |
+| :---: | :---: |
+| [![主机文件列表、路径和上传下载入口](docs/screenshots/web/zh/file-browser.webp)](docs/screenshots/web/zh/file-browser.webp) | [![文件管理中的 YAML 编辑器](docs/screenshots/web/zh/files.webp)](docs/screenshots/web/zh/files.webp) |
+
+| 备份与恢复预览 |
+| :---: |
+| [![加密配置备份和恢复前的清单预览](docs/screenshots/web/zh/backups.webp)](docs/screenshots/web/zh/backups.webp) |
+
+</details>
+
+<details>
+<summary>AI 助手与账号</summary>
+
+| AI 分析 | 模型服务 |
+| :---: | :---: |
+| [![AI 助手的全局巡检结果、历史对话与追问框](docs/screenshots/web/zh/ai.webp)](docs/screenshots/web/zh/ai.webp) | [![AI 模型服务的配置界面](docs/screenshots/web/zh/ai-providers.webp)](docs/screenshots/web/zh/ai-providers.webp) |
+
+| 账号安全设置 | 登录历史 |
+| :---: | :---: |
+| [![修改密码及撤销其他设备会话的账号安全设置](docs/screenshots/web/zh/account-security.webp)](docs/screenshots/web/zh/account-security.webp) | [![成功与失败的登录记录](docs/screenshots/web/zh/login-history.webp)](docs/screenshots/web/zh/login-history.webp) |
+
+| 会话过期提示 |
+| :---: |
+| [![登录页上的会话过期提示](docs/screenshots/web/zh/session-expired.webp)](docs/screenshots/web/zh/session-expired.webp) |
+
+</details>
+
+<details>
+<summary>公开状态页</summary>
+
+| 公开状态页 |
+| :---: |
+| [![公开探针的全站概览、主机健康与可用率](docs/screenshots/web/zh/public-status.webp)](docs/screenshots/web/zh/public-status.webp) |
+
+</details>
 
 ---
 

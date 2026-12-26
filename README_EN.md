@@ -4,8 +4,6 @@
 
 Web-based server monitoring platform with real-time SSH terminal.
 
-Built with Claude Code & DeepSeek-v4-pro
-
 ---
 
 ## Live Site
@@ -34,24 +32,26 @@ The public probe refreshes every 10 seconds and displays real names, manually co
 
 ## Features
 
-| Area | Capabilities |
-|---|---|
-| Server dashboard | Remembered card / list views, search, tag and online / offline / awaiting-data filters; shortcuts for alerts, high resource usage and expiry within 30 days; CPU / memory / disk / uptime / expiry sorting |
-| Overview stats | Collection states, average CPU and memory, online memory / disk capacity and combined network rates, valid sample coverage, monthly-normalized and currency-converted spend |
-| Server detail | Resource stat tiles; six charts (CPU / memory / network / disk I/O / load / latency) with adaptive units and theme-aware styling; range presets plus custom windows; CSV export of the charted window |
-| Alert center | Threshold rules and an alert timeline, Telegram / WeCom / DingTalk / SMTP email / Webhook channels, test sends, delivery history and retries |
-| Batch operations | Multi-select servers to add/remove tags, delete, export an inventory CSV, or run one command across up to 50 hosts with per-host results |
-| Process management | Live process table on the detail page, sortable by PID / user / CPU / memory / RSS / uptime, with search, pausable auto-refresh, and terminate (SIGTERM / SIGKILL) |
-| Availability | Observed availability over 24h / 7d / 30d, a 30-day daily strip and outage log, a fleet-wide mean on the overview, and a 30-day SLA figure on the public status page |
-| Services & ports | systemd unit list (failures first) with start/stop/restart/reload, plus a listening-port table that classifies each bind by who can reach it |
-| Operations | Web SSH terminal, Docker container management (start / stop / logs / interactive shell, CPU / memory / disk usage), shared SSH credential store, per-server notes |
-| Agent access | Outbound Linux / Windows connections with terminal, file and host-management operations; enrollment, upgrades, revocation and uninstall |
-| Network quality | Panel or assigned-host probe sources, independent ICMP packet counts, loss/RTT history and comparison across sources |
-| Log inspection | Journal time/unit/priority/literal-text queries, Docker stdout/stderr, cancellable cursor polling, and contextual incident/service links |
-| Configuration backups | Password-encrypted export and previewed restore, optional secrets, remapped cross-instance relationships, private and paused imports |
-| AI assistant | Account-wide monitoring analysis, historical trends and alert-rule management; multiple providers and CPA gateways, model discovery, Markdown, three approval levels, Skills and MCP HTTP plugins |
-| Account security | Change your password and sign every other device out at once |
-| Public status page | Per-server visibility, real names and health metrics; packet loss comes from actual local probes and remains unknown without samples |
+| Area | Capabilities | Screenshots |
+|---|---|---|
+| Server dashboard | Remembered card / list views, search, tag and online / offline / awaiting-data filters; shortcuts for alerts, high resource usage and expiry within 30 days; CPU / memory / disk / uptime / expiry sorting | [Server cards](docs/screenshots/web/en/dashboard.webp) · [List and batch selection](docs/screenshots/web/en/batch.webp) |
+| Overview stats | Collection states, average CPU and memory, online memory / disk capacity and combined network rates, valid sample coverage, monthly-normalized and currency-converted spend | [Overview metrics](docs/screenshots/web/en/overview.webp) |
+| Server detail | Resource stat tiles, adaptive and theme-aware charts for CPU / memory / network / disk I/O / load / latency, range presets and custom windows, and CSV export of the charted window | [Historical charts](docs/screenshots/web/en/server-detail.webp) |
+| Alert center | Threshold rules and an alert timeline, Telegram / WeCom / DingTalk / SMTP email / Webhook channels, test sends, delivery history and retries | [Alert timeline](docs/screenshots/web/en/alerts.webp) · [Threshold rules](docs/screenshots/web/en/alert-rules.webp) · [Notification channels](docs/screenshots/web/en/notification-channels.webp) · [Delivery history](docs/screenshots/web/en/notifications.webp) |
+| Batch operations | Multi-select servers to add/remove tags, delete, export an inventory CSV, or run one command across up to 50 hosts with per-host results | [List and batch selection](docs/screenshots/web/en/batch.webp) |
+| Process management | Live process table on the detail page, sortable by PID / user / CPU / memory / RSS / uptime, with search, pausable auto-refresh, and terminate (SIGTERM / SIGKILL) | [Process table](docs/screenshots/web/en/processes.webp) |
+| Availability | Observed availability over 24h / 7d / 30d, a 30-day daily strip and outage log, a fleet-wide mean on the overview, and a 30-day SLA figure on the public status page | [Availability and outages](docs/screenshots/web/en/availability.webp) |
+| Services & ports | systemd unit list (failures first) with start/stop/restart/reload, plus a listening-port table that classifies each bind by who can reach it | [Services](docs/screenshots/web/en/services.webp) · [Listening ports](docs/screenshots/web/en/ports.webp) |
+| Operations | Web SSH terminal, Docker container management (start / stop / logs / interactive shell, CPU / memory / disk usage), shared SSH credential store, per-server notes | [SSH terminal](docs/screenshots/web/en/ssh-terminal.webp) · [Docker containers](docs/screenshots/web/en/docker.webp) · [SSH credentials](docs/screenshots/web/en/credentials.webp) |
+| Agent access | Outbound Linux / Windows connections with terminal, file and host-management operations; enrollment, upgrades, revocation and uninstall | [Agent status](docs/screenshots/web/en/agent.webp) |
+| Network quality | Panel or assigned-host probe sources, independent ICMP packet counts, loss/RTT history and comparison across sources | [Network trends](docs/screenshots/web/en/network.webp) |
+| Log inspection | Journal time/unit/priority/literal-text queries, Docker stdout/stderr, cancellable cursor polling, and contextual incident/service links | [Host logs](docs/screenshots/web/en/logs.webp) |
+| Configuration backups | Password-encrypted export and previewed restore, optional secrets, remapped cross-instance relationships, private and paused imports | [Backup and restore preview](docs/screenshots/web/en/backups.webp) |
+| AI assistant | Account-wide monitoring analysis, historical trends and alert-rule management; multiple providers and CPA gateways, model discovery, Markdown, three approval levels, Skills and MCP HTTP plugins | [AI analysis](docs/screenshots/web/en/ai.webp) · [Model providers](docs/screenshots/web/en/ai-providers.webp) |
+| Account security | Change your password and sign every other device out at once | [Account security settings](docs/screenshots/web/en/account-security.webp) · [Login history](docs/screenshots/web/en/login-history.webp) · [Expired session prompt](docs/screenshots/web/en/session-expired.webp) |
+| Public status page | Per-server visibility, real names and health metrics; packet loss comes from actual local probes and remains unknown without samples | [Public status page](docs/screenshots/web/en/public-status.webp) |
+| File management | Browse host or container directories, edit UTF-8 text, and upload or download files | [File browser](docs/screenshots/web/en/file-browser.webp) · [Text editor](docs/screenshots/web/en/files.webp) |
+| Automatic expiry updates | Extend expiry dates for eligible online hosts based on observed availability, with per-server controls | [Automatic expiry settings](docs/screenshots/web/en/expiry-renewal.webp) |
 
 ### Agent access, network checks, logs and backups
 
@@ -245,19 +245,106 @@ Add the following secrets in **Settings -> Secrets and variables -> actions**:
 
 ## Screenshots
 
-Updated 2026-10-18 from the running web application with the interface set to English. Connection addresses and credential names are masked.
+Screenshots show the running web app with demo servers and sample data. Click an image to view it at full size.
 
-| Dashboard |
-|:---:|
-| ![Server overview with live metrics, resource totals, quick filters, and server cards](docs/screenshots/dashboard-en.png) |
+<details open>
+<summary>Fleet overview</summary>
 
-| Server Detail | SSH Terminal |
-|:---:|:---:|
-| ![Server detail with resource metrics, historical charts, and management tabs](docs/screenshots/server-detail-en.png) | ![Connected SSH terminal showing uptime, memory, disk, and operating system information](docs/screenshots/ssh-terminal-en.png) |
+| Server cards | Overview metrics |
+| :---: | :---: |
+| [![Server cards and status filters](docs/screenshots/web/en/dashboard.webp)](docs/screenshots/web/en/dashboard.webp) | [![Fleet resource totals, sample coverage, and monthly spend](docs/screenshots/web/en/overview.webp)](docs/screenshots/web/en/overview.webp) |
 
-| Public Status Page |
-|:---:|
-| ![Public status page with fleet totals and live server health metrics](docs/screenshots/public-status-en.png) |
+| Historical charts | Availability and outages |
+| :---: | :---: |
+| [![Server resource metrics and historical charts](docs/screenshots/web/en/server-detail.webp)](docs/screenshots/web/en/server-detail.webp) | [![24-hour, 7-day, and 30-day availability and outage history](docs/screenshots/web/en/availability.webp)](docs/screenshots/web/en/availability.webp) |
+
+| List and batch selection | Automatic expiry settings |
+| :---: | :---: |
+| [![Batch actions after selecting multiple servers in list view](docs/screenshots/web/en/batch.webp)](docs/screenshots/web/en/batch.webp) | [![Automatic expiry extension and visibility controls in the server edit form](docs/screenshots/web/en/expiry-renewal.webp)](docs/screenshots/web/en/expiry-renewal.webp) |
+
+</details>
+
+<details>
+<summary>Alerts and notifications</summary>
+
+| Alert timeline | Threshold rules |
+| :---: | :---: |
+| [![Active alerts and threshold events](docs/screenshots/web/en/alerts.webp)](docs/screenshots/web/en/alerts.webp) | [![Alert rules with metric, threshold, and duration](docs/screenshots/web/en/alert-rules.webp)](docs/screenshots/web/en/alert-rules.webp) |
+
+| Notification channels | Delivery history |
+| :---: | :---: |
+| [![Telegram, email, and Webhook channel settings](docs/screenshots/web/en/notification-channels.webp)](docs/screenshots/web/en/notification-channels.webp) | [![Delivery status, attempts, and retry controls](docs/screenshots/web/en/notifications.webp)](docs/screenshots/web/en/notifications.webp) |
+
+</details>
+
+<details>
+<summary>Host and container operations</summary>
+
+| Process table | Services |
+| :---: | :---: |
+| [![Live process table with sorting, search, and controls](docs/screenshots/web/en/processes.webp)](docs/screenshots/web/en/processes.webp) | [![systemd unit states and start, stop, restart, and reload controls](docs/screenshots/web/en/services.webp)](docs/screenshots/web/en/services.webp) |
+
+| Listening ports | Agent status |
+| :---: | :---: |
+| [![Listening addresses, processes, and exposure](docs/screenshots/web/en/ports.webp)](docs/screenshots/web/en/ports.webp) | [![Connected Windows Agent with version, runtime identity, and management controls](docs/screenshots/web/en/agent.webp)](docs/screenshots/web/en/agent.webp) |
+
+| Docker containers | SSH terminal |
+| :---: | :---: |
+| [![Container status, resource usage, and maintenance actions](docs/screenshots/web/en/docker.webp)](docs/screenshots/web/en/docker.webp) | [![Browser SSH terminal showing command output](docs/screenshots/web/en/ssh-terminal.webp)](docs/screenshots/web/en/ssh-terminal.webp) |
+
+| SSH credentials |
+| :---: |
+| [![Reusable SSH credentials shared across servers](docs/screenshots/web/en/credentials.webp)](docs/screenshots/web/en/credentials.webp) |
+
+</details>
+
+<details>
+<summary>Network and logs</summary>
+
+| Network trends | Host logs |
+| :---: | :---: |
+| [![Latency and packet-loss comparison across probe sources](docs/screenshots/web/en/network.webp)](docs/screenshots/web/en/network.webp) | [![journald entries filtered by service and time range](docs/screenshots/web/en/logs.webp)](docs/screenshots/web/en/logs.webp) |
+
+</details>
+
+<details>
+<summary>Files and backups</summary>
+
+| File browser | Text editor |
+| :---: | :---: |
+| [![Host file list, path, and upload and download controls](docs/screenshots/web/en/file-browser.webp)](docs/screenshots/web/en/file-browser.webp) | [![YAML editor in file management](docs/screenshots/web/en/files.webp)](docs/screenshots/web/en/files.webp) |
+
+| Backup and restore preview |
+| :---: |
+| [![Encrypted configuration backup and pre-restore inventory preview](docs/screenshots/web/en/backups.webp)](docs/screenshots/web/en/backups.webp) |
+
+</details>
+
+<details>
+<summary>AI assistant and account</summary>
+
+| AI analysis | Model providers |
+| :---: | :---: |
+| [![AI fleet health review with conversation history and follow-up input](docs/screenshots/web/en/ai.webp)](docs/screenshots/web/en/ai.webp) | [![AI model provider settings](docs/screenshots/web/en/ai-providers.webp)](docs/screenshots/web/en/ai-providers.webp) |
+
+| Account security settings | Login history |
+| :---: | :---: |
+| [![Account settings for changing a password and revoking other sessions](docs/screenshots/web/en/account-security.webp)](docs/screenshots/web/en/account-security.webp) | [![Successful and failed sign-in attempts](docs/screenshots/web/en/login-history.webp)](docs/screenshots/web/en/login-history.webp) |
+
+| Expired session prompt |
+| :---: |
+| [![Expired session notice on the sign-in page](docs/screenshots/web/en/session-expired.webp)](docs/screenshots/web/en/session-expired.webp) |
+
+</details>
+
+<details>
+<summary>Public status page</summary>
+
+| Public status page |
+| :---: |
+| [![Public probe overview, server health, and availability](docs/screenshots/web/en/public-status.webp)](docs/screenshots/web/en/public-status.webp) |
+
+</details>
 
 ---
 
