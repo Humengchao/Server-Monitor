@@ -92,6 +92,7 @@ func TestAITaskHTTPScopesOwnerAndRejectsDecisionOverrides(t *testing.T) {
 	}{
 		{status: "completed", steps: 30},
 		{status: "failed", steps: 24, detail: "Task reached its 24-step limit. Review the results and start a new task for remaining work."},
+		{status: "failed", steps: 2, detail: "AI provider request timed out; no automatic retry was made"},
 	} {
 		if _, err := db.Raw.Exec(`UPDATE ai_tasks SET status=$2,steps=$3,error=$4 WHERE id=$1`, task.ID, saved.status, saved.steps, saved.detail); err != nil {
 			t.Fatal(err)
@@ -99,6 +100,9 @@ func TestAITaskHTTPScopesOwnerAndRejectsDecisionOverrides(t *testing.T) {
 		response = request(owner, "GET", path, nil)
 		if response.Code != 200 || !strings.Contains(response.Body.String(), `"can_follow_up":true`) {
 			t.Fatalf("%s task details: %d %s", saved.status, response.Code, response.Body)
+		}
+		if saved.status == "failed" && !strings.Contains(response.Body.String(), `"retry_message":"continue"`) {
+			t.Fatalf("failed task retry message: %d %s", response.Code, response.Body)
 		}
 		response = request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
 		var resumed models.AITask

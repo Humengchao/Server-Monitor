@@ -22,8 +22,6 @@ var ErrAIConversationLimit = errors.New("Conversation size limit reached; start 
 var ErrAITaskHistoryActive = errors.New("finish or cancel the active task before archiving or deleting it")
 var ErrAITaskArchived = errors.New("restore this archived conversation before continuing")
 
-const legacyAITaskStepLimitError = "Task reached its 24-step limit. Review the results and start a new task for remaining work."
-
 type AITask struct {
 	Scope               string               `json:"scope"`
 	ID                  uuid.UUID            `json:"id"`
@@ -56,12 +54,31 @@ type AITask struct {
 	Plugins             []AITaskExtensionRef `json:"plugins"`
 }
 
-func (t AITask) CanFollowUp() bool {
+func (t AITask) CanFollowUp(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}) (bool, error) {
 	if t.ArchivedAt != nil || t.DeletedAt != nil {
-		return false
+		return false, nil
 	}
-	return t.Status == "completed" || t.Status == "awaiting_input" ||
-		(t.Status == "failed" && t.Error == legacyAITaskStepLimitError)
+	switch t.Status {
+	case "completed", "awaiting_input":
+		return true, nil
+	case "failed":
+		// Older tasks can record an uncertain outcome in the error text as
+		// well as in the operation itself.
+		detail := strings.ToLower(t.Error)
+		for _, marker := range []string{"completion is unknown", "completion may be unknown", "outcome is unknown", "outcome may be unknown"} {
+			if strings.Contains(detail, marker) {
+				return false, nil
+			}
+		}
+		var blocked bool
+		err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ai_actions WHERE task_id=$1
+			AND (unknown OR status IN ('pending','approved','running','interrupted')))`, t.ID).Scan(&blocked)
+		return !blocked && err == nil, err
+	default:
+		return false, nil
+	}
 }
 
 type AIEvent struct {
@@ -480,7 +497,11 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	if t.ArchivedAt != nil {
 		return t, ErrAITaskArchived
 	}
-	if !t.CanFollowUp() {
+	canFollowUp, err := t.CanFollowUp(ctx, tx)
+	if err != nil {
+		return t, err
+	}
+	if !canFollowUp {
 		return t, ErrAITaskConflict
 	}
 	nextMode := t.ApprovalMode
@@ -516,10 +537,16 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 		return t, ErrAITaskLimit
 	}
 	msg, _ := json.Marshal(map[string]string{"role": "user", "content": message})
+	if t.Status == "failed" {
+		t.Messages, err = completeFailedAIToolReplies(ctx, tx, t)
+		if err != nil {
+			return t, err
+		}
+	}
 	if len(t.Messages)+len(msg) > 256*1024 {
 		return t, ErrAIConversationLimit
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE ai_tasks SET messages=messages||jsonb_build_array($2::jsonb),initial_approval_mode=COALESCE(initial_approval_mode,approval_mode),approval_mode=$3,status='queued',error='',updated_at=NOW() WHERE id=$1`, id, string(msg), nextMode); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE ai_tasks SET messages=$4::jsonb||jsonb_build_array($2::jsonb),initial_approval_mode=COALESCE(initial_approval_mode,approval_mode),approval_mode=$3,status='queued',error='',updated_at=NOW() WHERE id=$1`, id, string(msg), nextMode, t.Messages); err != nil {
 		return t, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO ai_task_messages(task_id,request_id,message_hash) VALUES($1,$2,$3)`, id, request, aiFollowupHash(message, mode)); err != nil {

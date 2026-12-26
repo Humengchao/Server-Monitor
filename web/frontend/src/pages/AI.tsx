@@ -377,15 +377,15 @@ export default function AI() {
       if (canFollowup) setConversationModes(previous => ({ ...previous, [taskId]: mode }));
     } else setApprovalMode(mode);
   };
-  const send = async (retry?: Submission) => {
+  const send = async (retry?: Submission, input = prompt) => {
     if (mutation.current || !mounted.current || (!retry && uncertain)) return;
     let value = retry;
     if (!value) {
-      const text = prompt.trim(); if (!text) return;
+      const text = input.trim(); if (!text) return;
       if (new TextEncoder().encode(text).length > 16000 || text.includes('\0')) { message.error(t('promptTooLong')); return; }
       if (taskId) { if (!currentTask || !canFollowup) return; }
       else if ((selectedScope === 'server' && !chosenServer) || !chosenProvider?.enabled || !chosenProvider.has_api_key || extensionsUnavailable) return;
-      const scope = currentTask ? currentTask.scope || 'server' : selectedScope;
+      const scope = currentTask ? isFleetTask(currentTask) ? 'fleet' : 'server' : selectedScope;
       value = { request_id: crypto.randomUUID(), prompt: text, scope, server_id: scope === 'server' ? currentTask?.server_id || serverId : undefined, provider_id: currentTask?.provider_id || providerId, approval_mode: selectedMode, skill_ids: currentTask?.skills?.map(skill => skill.id) || [...skillIds], plugin_ids: currentTask?.plugins?.map(plugin => plugin.id) || [...pluginIds], taskId: taskId || undefined, workspace };
     }
     setSubmitting(true);
@@ -479,6 +479,7 @@ export default function AI() {
     });
   };
   const turns = useMemo(() => current ? conversationTurns(current) : [], [current]);
+  const lastUserMessage = current?.retry_message ?? turns.findLast(turn => turn.user)?.user?.content;
   useLayoutEffect(() => {
     if (!current) {
       conversationPosition.current = { task: '', target: '' };
@@ -531,10 +532,16 @@ export default function AI() {
             <button type="button" aria-pressed={page.view === 'history'} onClick={() => { if (page.view !== 'history') setPage(firstHistoryPage); }}>{t('conversationHistory')}</button>
             <button type="button" aria-pressed={page.view === 'archived'} onClick={() => { if (page.view !== 'archived') setPage({ ...firstHistoryPage, view: 'archived' }); }}>{t('archivedConversations')}</button>
           </div>
-          {groupedHistory.map(group => <details className="ai-history-group" key={group.key} open>
-            <summary>{group.fleet ? <DashboardOutlined /> : <CloudServerOutlined />}<span title={group.name}>{group.name}</span></summary>
-            {group.tasks.map(task => renderHistoryRow(task))}
-          </details>)}
+          {groupedHistory.map(group => <div className="ai-history-target" key={group.key}>
+            <details className="ai-history-group" open>
+              <summary>{group.fleet ? <DashboardOutlined /> : <CloudServerOutlined />}<span title={group.name}>{group.name}</span></summary>
+              {group.tasks.map(task => renderHistoryRow(task))}
+            </details>
+            <Button className="ai-history-new" type="text" size="small" icon={<PlusOutlined />}
+              aria-label={t('newTaskFor', { target: group.name })} title={t('newTaskFor', { target: group.name })}
+              disabled={submitting || (!group.fleet && !servers.some(server => server.id === group.key))}
+              onClick={() => freshTask(group.tasks[0])} />
+          </div>)}
           {historyPage && !groupedHistory.length && <div className="ai-history-empty"><span>{t(page.view === 'archived' ? 'noArchivedConversations' : 'noHistory')}</span></div>}
         </div>
         <div className="ai-history-paging"><Button size="small" disabled={!page.previous.length} onClick={() => setPage(value => ({ ...value, cursor: value.previous[value.previous.length - 1], previous: value.previous.slice(0, -1) }))}>{t('previous')}</Button><Button size="small" disabled={!historyPage?.next} onClick={() => { if (historyPage?.next) setPage({ ...page, cursor: historyPage.next, previous: [...page.previous, page.cursor] }); }}>{t('next')}</Button></div>
@@ -592,13 +599,17 @@ export default function AI() {
           </div>}
           {taskId && !current && !detailError && <div className="ai-task-loading"><Spin /></div>}
           {detailError && <Alert type="warning" showIcon title={t(detailError)} action={<Button onClick={() => { void readTask(); }}>{t('retry')}</Button>} />}
-          {currentTask?.error && <Alert type={canResumeFailed ? 'info' : 'error'} showIcon title={canResumeFailed ? t('resumeStepLimit') : currentTask.error} />}
+          {currentTask?.error && <Alert type="error" showIcon title={canResumeFailed && currentTask.error.includes('24-step limit') ? t('previousStepLimit') : currentTask.error} />}
           {currentTask && ['cancel_requested', 'canceled', 'interrupted'].includes(currentTask.status) && <Alert type="info" showIcon title={t(currentTask.status === 'canceled' ? 'canceledHint' : 'cancelHint')} />}
           {current && <div className="ai-timeline">{turns.map(turn => <ConversationTurn key={`${current.task.id}:${turn.key}`} turn={turn} task={current.task} busy={actionBusy || submitting} onDecision={decide} />)}</div>}
         </div>
         {currentTask && <div className="ai-task-usage"><span>{t('tokens')}: {t('inputTokens')} {currentTask.prompt_tokens.toLocaleString(i18n.language)} · {t('outputTokens')} {currentTask.completion_tokens.toLocaleString(i18n.language)}</span><span>{t('updated', { time: formatTime(currentTask.updated_at, i18n.language) })}</span></div>}
         <div className="ai-composer">
           {uncertain && !currentTask?.archived_at && <Alert type="warning" showIcon title={t('submitUncertain')} action={<Button disabled={submitting || actionBusy} loading={submitting} aria-label={t('retrySubmission')} onClick={() => { void send(uncertain); }}>{t('retrySubmission')}</Button>} />}
+          {canResumeFailed && !uncertain && <div className="ai-failed-controls">
+            <span>{t('resumeFailed')}</span>
+            <Button size="small" icon={<ReloadOutlined />} aria-label={t('retryLastMessage')} disabled={!lastUserMessage || submitting || actionBusy} onClick={() => { if (lastUserMessage) void send(undefined, lastUserMessage); }}>{t('retryLastMessage')}</Button>
+          </div>}
           {(!taskId || canFollowup) ? <><Input.TextArea aria-label={t('taskPrompt')} aria-describedby="ai-send-shortcut" value={uncertain?.prompt ?? prompt} onChange={event => setPrompt(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
             if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();

@@ -20,8 +20,9 @@
 .ai-history-views { display: flex; gap: 3px; padding: 3px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; }
 .ai-history-views > button { flex: 1; padding: 5px; border: 0; border-radius: 6px; font: inherit; font-size: 12px; color: var(--muted); background: transparent; cursor: pointer; }
 .ai-history-views > button[aria-pressed="true"] { background: color-mix(in srgb, var(--ai-accent) 12%, var(--surface)); color: var(--text); font-weight: 600; }
-.ai-history-group { margin-bottom: 6px; }
-.ai-history-group > summary { display: flex; align-items: center; gap: 7px; padding: 7px 6px; font-size: 12px; font-weight: 650; color: var(--muted); cursor: pointer; }
+.ai-history-target { position: relative; margin-bottom: 6px; }
+.ai-history-target .ai-history-new { position: absolute; top: 2px; right: 3px; }
+.ai-history-group > summary { display: flex; align-items: center; gap: 7px; padding: 7px 32px 7px 6px; font-size: 12px; font-weight: 650; color: var(--muted); cursor: pointer; }
 .ai-history-group > summary::-webkit-details-marker { display: none; }
 .ai-history-group > summary::before { content: ''; width: 5px; height: 5px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: rotate(-45deg); flex-shrink: 0; }
 .ai-history-group[open] > summary::before { transform: rotate(45deg); }
@@ -41,6 +42,7 @@
 .ai-history-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 36px 12px; color: var(--muted); font-size: 12px; text-align: center; }
 .ai-history-paging { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; border-top: 1px solid var(--border); }
 .ai-history-paging > .ant-btn { height: auto; min-height: 24px; padding-inline: 3px; white-space: normal; font-size: 11px; }
+.ai-failed-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px 10px; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
 .ai-conversation { min-width: 0; display: flex; flex-direction: column; }
 .ai-task-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 18px 24px; border-bottom: 1px solid var(--border); }
 .ai-task-header > div { min-width: 0; }

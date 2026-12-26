@@ -198,7 +198,16 @@ func (h *AITaskHandler) Get(c *gin.Context) {
 		aiTaskError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"task": task, "events": events, "actions": actions, "can_follow_up": task.CanFollowUp()})
+	canFollowUp, err := task.CanFollowUp(ctx, db.Raw)
+	if err != nil {
+		aiTaskError(c, err)
+		return
+	}
+	result := gin.H{"task": task, "events": events, "actions": actions, "can_follow_up": canFollowUp}
+	if canFollowUp && task.Status == "failed" {
+		result["retry_message"] = task.LatestUserMessage()
+	}
+	c.JSON(200, result)
 }
 func (h *AITaskHandler) Cancel(c *gin.Context) {
 	id, ok := aiTaskID(c)

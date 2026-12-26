@@ -683,10 +683,42 @@ test('a conversation stopped by the previous step limit accepts a follow-up', as
   const stopped = { ...task('step-limited', 'failed'), error: 'Task reached its 24-step limit. Review the results and start a new task for remaining work.' };
   state.details.set(stopped.id, { task: stopped, events: [], actions: [], can_follow_up: true });
   await page.goto('/ai?task=step-limited');
-  await expect(page.getByText('This task stopped at the previous step limit. Send a follow-up to continue in this conversation.')).toBeVisible();
+  await expect(page.getByText('The previous attempt reached the old step limit.')).toBeVisible();
   await page.getByRole('textbox', { name: 'Task instructions' }).fill('Continue with the existing results');
   await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
   await expect.poll(() => state.writes.find(item => item.path === '/api/ai/tasks/step-limited/messages')?.body.message).toBe('Continue with the existing results');
+});
+
+test('failed conversations retry the last user message or accept a different follow-up', async ({ page }) => {
+  const state = await setup(page);
+  const failed = { ...task('failed-followup', 'failed'), error: 'AI provider request timed out' };
+  const detail: AITaskDetail = { task: failed, events: [], actions: [], can_follow_up: true, retry_message: 'Check the latest results' };
+  state.details.set(failed.id, { ...detail });
+  await page.goto('/ai?task=failed-followup');
+  await expect(page.getByText(failed.error, { exact: true })).toBeVisible();
+  await page.getByRole('combobox', { name: 'Approval level', exact: true }).selectOption('readonly');
+  await page.getByRole('button', { name: 'Retry last message', exact: true }).click();
+  await expect.poll(() => state.writes[0]?.body).toMatchObject({ message: 'Check the latest results', approval_mode: 'readonly' });
+  expect(state.writes[0].path).toBe('/api/ai/tasks/failed-followup/messages');
+  await expect(page.getByRole('button', { name: 'Cancel task', exact: true })).toBeVisible();
+
+  state.details.set(failed.id, { ...detail });
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Task instructions' }).fill('Summarize the existing results');
+  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await expect.poll(() => state.writes[1]?.body.message).toBe('Summarize the existing results');
+  expect(state.writes[1].path).toBe('/api/ai/tasks/failed-followup/messages');
+  expect(state.writes[1].body.request_id).not.toBe(state.writes[0].body.request_id);
+});
+
+test('an uncertain failed operation has no replay or follow-up controls', async ({ page }) => {
+  const state = await setup(page);
+  const stopped = { ...task('unknown-failure', 'failed'), error: 'Remote completion is unknown. Inspect the server first.' };
+  state.details.set(stopped.id, { task: stopped, events: [], actions: [action({ status: 'interrupted', unknown: true })], can_follow_up: false });
+  await page.goto('/ai?task=unknown-failure');
+  await expect(page.getByText(stopped.error, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Retry last message', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Task instructions' })).toHaveCount(0);
 });
 
 test('changing or leaving a task cancels pending reads but never cancels the background job', async ({ page }) => {
@@ -734,6 +766,20 @@ test('active conversations stay above server and panel history across pages and 
   await sidebar.getByRole('button', { name: 'Archived', exact: true }).click();
   await expect(sidebar.getByText('No archived conversations')).toBeVisible();
   await expect(active.locator('.ai-history-item')).toHaveCount(1);
+});
+
+test('group add buttons preselect the server or panel for a new conversation', async ({ page }) => {
+  const state = await setup(page);
+  state.tasks.push({ ...task('panel-history'), scope: 'fleet' }, { ...task('staging-history'), server_id: 'server-two' });
+  await page.goto('/ai?task=history-one');
+  await page.getByRole('button', { name: 'New conversation for Staging web' }).click();
+  await expect(page).toHaveURL(/\/ai\?server=server-two$/);
+  await expect(page.getByRole('radio', { name: 'Single server' })).toBeChecked();
+  await expect(page.locator('.ai-draft-settings > .ai-composer-targets')).toContainText('Staging web');
+  await page.getByRole('button', { name: 'New conversation for Entire panel' }).click();
+  await expect(page.getByRole('radio', { name: 'Entire panel' })).toBeChecked();
+  await expect(page.getByRole('combobox', { name: 'Target server' })).toHaveCount(0);
+  expect(state.writes).toHaveLength(0);
 });
 
 test('archive, restore and confirmed deletion keep the selected conversation in sync', async ({ page }) => {
