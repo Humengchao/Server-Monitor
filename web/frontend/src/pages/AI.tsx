@@ -286,7 +286,8 @@ export default function AI() {
   const selectedSkills = uncertain?.skill_ids ?? skillIds;
   const selectedPlugins = uncertain?.plugin_ids ?? pluginIds;
   const extensionsUnavailable = selectedSkills.some(id => !skills.some(skill => skill.id === id)) || selectedPlugins.some(id => !plugins.some(plugin => plugin.id === id && plugin.enabled));
-  const canFollowup = currentTask && !currentTask.archived_at && ['awaiting_input', 'completed'].includes(currentTask.status);
+  const canResumeFailed = currentTask?.status === 'failed' && !currentTask.archived_at && current?.can_follow_up === true;
+  const canFollowup = currentTask && !currentTask.archived_at && (canResumeFailed || ['awaiting_input', 'completed'].includes(currentTask.status));
   const canCancel = currentTask && activeStatuses.includes(currentTask.status) && currentTask.status !== 'cancel_requested';
   const readMetadata = useCallback(async () => {
     if (!mounted.current) return;
@@ -591,7 +592,7 @@ export default function AI() {
           </div>}
           {taskId && !current && !detailError && <div className="ai-task-loading"><Spin /></div>}
           {detailError && <Alert type="warning" showIcon title={t(detailError)} action={<Button onClick={() => { void readTask(); }}>{t('retry')}</Button>} />}
-          {currentTask?.error && <Alert type="error" showIcon title={currentTask.error} />}
+          {currentTask?.error && <Alert type={canResumeFailed ? 'info' : 'error'} showIcon title={canResumeFailed ? t('resumeStepLimit') : currentTask.error} />}
           {currentTask && ['cancel_requested', 'canceled', 'interrupted'].includes(currentTask.status) && <Alert type="info" showIcon title={t(currentTask.status === 'canceled' ? 'canceledHint' : 'cancelHint')} />}
           {current && <div className="ai-timeline">{turns.map(turn => <ConversationTurn key={`${current.task.id}:${turn.key}`} turn={turn} task={current.task} busy={actionBusy || submitting} onDecision={decide} />)}</div>}
         </div>

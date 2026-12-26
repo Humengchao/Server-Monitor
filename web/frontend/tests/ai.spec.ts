@@ -678,6 +678,17 @@ test('routine actions show output and token usage; follow-up and cancellation us
   expect(state.writes.filter(item => item.path === '/api/ai/tasks')).toHaveLength(0);
 });
 
+test('a conversation stopped by the previous step limit accepts a follow-up', async ({ page }) => {
+  const state = await setup(page);
+  const stopped = { ...task('step-limited', 'failed'), error: 'Task reached its 24-step limit. Review the results and start a new task for remaining work.' };
+  state.details.set(stopped.id, { task: stopped, events: [], actions: [], can_follow_up: true });
+  await page.goto('/ai?task=step-limited');
+  await expect(page.getByText('This task stopped at the previous step limit. Send a follow-up to continue in this conversation.')).toBeVisible();
+  await page.getByRole('textbox', { name: 'Task instructions' }).fill('Continue with the existing results');
+  await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
+  await expect.poll(() => state.writes.find(item => item.path === '/api/ai/tasks/step-limited/messages')?.body.message).toBe('Continue with the existing results');
+});
+
 test('changing or leaving a task cancels pending reads but never cancels the background job', async ({ page }) => {
   const state = await setup(page);
   state.details.set('running', { task: task('running', 'running'), events: [], actions: [] });

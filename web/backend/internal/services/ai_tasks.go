@@ -19,7 +19,6 @@ import (
 	"server-monitor/internal/models"
 )
 
-const aiMaxSteps = 24
 const aiConversationLimit = 256 * 1024
 
 var ErrAISecretInput = errors.New("Task text contains credentials. Remove passwords, API keys and private keys before submitting.")
@@ -351,9 +350,9 @@ func (w *AITaskWorker) process(ctx context.Context, t *models.AITask) error {
 			return err
 		}
 	}
-	for t.Steps < aiMaxSteps {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		server, provider, err = w.loadBound(ctx, *t)
 		if err != nil {
@@ -390,7 +389,6 @@ func (w *AITaskWorker) process(ctx context.Context, t *models.AITask) error {
 			}
 		}
 		messages = append(messages, message)
-		t.Steps++
 		if len(message.ToolCalls) > 1 {
 			for _, call := range message.ToolCalls {
 				messages = append(messages, AIMessage{Role: "tool", ToolCallID: call.ID, Content: `{"error":"Only one tool call is allowed per response. No operation was executed; choose the next single step."}`})
@@ -453,7 +451,6 @@ func (w *AITaskWorker) process(ctx context.Context, t *models.AITask) error {
 			return err
 		}
 	}
-	return models.ErrAITaskStepLimit
 }
 
 func (w *AITaskWorker) executeAction(ctx context.Context, t models.AITask, server *models.Server, p models.AIProvider, a *models.AIAction, messages *[]AIMessage) error {

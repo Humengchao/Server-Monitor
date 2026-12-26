@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -192,6 +193,58 @@ func TestAIWorkerRejectedArgumentsCountOnlyOneModelStep(t *testing.T) {
 	if err != nil || got.Status != "completed" || got.Steps != calls || calls != 2 {
 		t.Fatalf("status=%s steps=%d model calls=%d error=%v", got.Status, got.Steps, calls, err)
 	}
+}
+
+func TestAIWorkerContinuesPastFormerStepLimitAndResumesApproval(t *testing.T) {
+	w, task := aiWorkerFixture(t)
+	ctx := context.Background()
+	const inspections = 101
+	const result = "Inspections and approved operation completed."
+	calls, executions := 0, 0
+	w.complete = func(_ context.Context, _ models.AIProvider, messages []AIMessage, tools []AIToolDefinition) (AICompletion, error) {
+		calls++
+		if calls <= inspections {
+			if len(tools) == 0 {
+				t.Fatalf("inspection tools missing at step %d", calls)
+			}
+			return toolCompletion("inspect-"+strconv.Itoa(calls), "inspect_server", `{}`), nil
+		}
+		if calls == inspections+1 {
+			return toolCompletion("approved-operation", "run_command", `{"command":"rm -rf /tmp/example"}`), nil
+		}
+		last := messages[len(messages)-1]
+		if last.Role != "tool" || last.ToolCallID != "approved-operation" || !strings.Contains(last.Content, "fixture output") {
+			t.Fatalf("final request lost the approved operation's result: %+v", last)
+		}
+		return AICompletion{Message: AIMessage{Content: result}, PromptTokens: 12, CompletionTokens: 6}, nil
+	}
+	w.execute = func(context.Context, *models.Server, AIAction) (AIActionResult, error) {
+		executions++
+		return AIActionResult{Output: "fixture output"}, nil
+	}
+	claimAndRunAI(t, w)
+	paused, _, recent, err := models.AITaskDetails(ctx, w.db.Raw, task.ID, task.UserID)
+	if err != nil || paused.Status != "awaiting_approval" || executions != inspections || len(recent) != 100 {
+		t.Fatalf("status=%s executions=%d actions=%d error=%v", paused.Status, executions, len(recent), err)
+	}
+	pending := recent[len(recent)-1]
+	if pending.Status != "pending" || pending.CallID != "approved-operation" {
+		t.Fatalf("current approval missing from recent actions: %+v", pending)
+	}
+	if _, err := models.DecideAIAction(ctx, w.db.Raw, task.ID, pending.ID, task.UserID, true); err != nil {
+		t.Fatal(err)
+	}
+	claimAndRunAI(t, w)
+	got, events, actions, err := models.AITaskDetails(ctx, w.db.Raw, task.ID, task.UserID)
+	if err != nil || got.Steps != inspections+2 || calls != inspections+2 || got.Status != "completed" || got.Error != "" || executions != inspections+1 || len(actions) != 100 || actions[len(actions)-1].Status != "succeeded" {
+		t.Fatalf("status=%s steps=%d calls=%d executions=%d actions=%d task error=%q error=%v", got.Status, got.Steps, calls, executions, len(actions), got.Error, err)
+	}
+	for _, event := range events {
+		if event.Kind == "assistant" && event.Phase == "final" && event.Content == result {
+			return
+		}
+	}
+	t.Fatal("phase-marked result is missing from the task history")
 }
 
 func TestAIWorkerRequestIDCannotChangeTargetOrPrompt(t *testing.T) {

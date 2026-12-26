@@ -28,7 +28,7 @@ export interface AIAction {
   id: string; tool_name: string; arguments: Record<string, unknown>; summary: string; command: string; requires_approval: boolean; risk_reason: string;
   status: AIActionStatus; output: string; error: string; truncated: boolean; exit_code?: number; unknown: boolean; duration_ms: number; created_at: string; completed_at?: string;
 }
-export interface AITaskDetail { task: AITask; events: AIEvent[]; actions: AIAction[] }
+export interface AITaskDetail { task: AITask; events: AIEvent[]; actions: AIAction[]; can_follow_up?: boolean }
 export interface AITaskInput { scope: AITaskScope; server_id?: string; provider_id: string; prompt: string; request_id: string; approval_mode: AIApprovalMode; skill_ids: string[]; plugin_ids: string[] }
 
 export const aiApi = {

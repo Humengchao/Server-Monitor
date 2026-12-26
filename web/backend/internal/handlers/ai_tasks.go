@@ -49,7 +49,7 @@ func aiTaskError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		c.JSON(404, gin.H{"error": "task, server or provider not found"})
-	case errors.Is(err, models.ErrAITaskConflict), errors.Is(err, models.ErrAITaskLimit), errors.Is(err, models.ErrAIRequestConflict), errors.Is(err, models.ErrAITaskStepLimit), errors.Is(err, models.ErrAIConversationLimit), errors.Is(err, models.ErrAITaskHistoryActive), errors.Is(err, models.ErrAITaskArchived):
+	case errors.Is(err, models.ErrAITaskConflict), errors.Is(err, models.ErrAITaskLimit), errors.Is(err, models.ErrAIRequestConflict), errors.Is(err, models.ErrAIConversationLimit), errors.Is(err, models.ErrAITaskHistoryActive), errors.Is(err, models.ErrAITaskArchived):
 		c.JSON(409, gin.H{"error": err.Error()})
 	case errors.Is(err, models.ErrAIProviderDisabled), errors.Is(err, models.ErrAIPluginDisabled), errors.Is(err, models.ErrAITaskOptions), errors.Is(err, models.ErrAITaskScope), errors.Is(err, models.ErrAIApprovalModeLimit), errors.Is(err, services.ErrAISecretInput), errors.Is(err, services.ErrAIAgentNotEnrolled):
 		c.JSON(400, gin.H{"error": err.Error()})
@@ -198,7 +198,7 @@ func (h *AITaskHandler) Get(c *gin.Context) {
 		aiTaskError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"task": task, "events": events, "actions": actions})
+	c.JSON(200, gin.H{"task": task, "events": events, "actions": actions, "can_follow_up": task.CanFollowUp()})
 }
 func (h *AITaskHandler) Cancel(c *gin.Context) {
 	id, ok := aiTaskID(c)

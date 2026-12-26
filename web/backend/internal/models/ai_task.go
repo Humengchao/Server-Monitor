@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,10 +18,11 @@ import (
 var ErrAITaskConflict = errors.New("task state changed; refresh before continuing")
 var ErrAITaskLimit = errors.New("finish or cancel the active task on this server first; at most two active tasks per account")
 var ErrAIRequestConflict = errors.New("this request ID was already used with different content; use a new request ID")
-var ErrAITaskStepLimit = errors.New("Task reached its 24-step limit. Review the results and start a new task for remaining work.")
 var ErrAIConversationLimit = errors.New("Conversation size limit reached; start a new task with the remaining work.")
 var ErrAITaskHistoryActive = errors.New("finish or cancel the active task before archiving or deleting it")
 var ErrAITaskArchived = errors.New("restore this archived conversation before continuing")
+
+const legacyAITaskStepLimitError = "Task reached its 24-step limit. Review the results and start a new task for remaining work."
 
 type AITask struct {
 	Scope               string               `json:"scope"`
@@ -53,6 +55,15 @@ type AITask struct {
 	Skills              []AITaskExtensionRef `json:"skills"`
 	Plugins             []AITaskExtensionRef `json:"plugins"`
 }
+
+func (t AITask) CanFollowUp() bool {
+	if t.ArchivedAt != nil || t.DeletedAt != nil {
+		return false
+	}
+	return t.Status == "completed" || t.Status == "awaiting_input" ||
+		(t.Status == "failed" && t.Error == legacyAITaskStepLimitError)
+}
+
 type AIEvent struct {
 	ID        int64      `json:"id"`
 	Kind      string     `json:"kind"`
@@ -85,6 +96,13 @@ type AIAction struct {
 }
 
 const aiTaskColumns = `id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,status,error,messages,target_fingerprint,provider_fingerprint,worker_id,steps,prompt_tokens,completion_tokens,created_at,updated_at,approval_mode,options,scope,COALESCE(initial_approval_mode,approval_mode),archived_at,deleted_at`
+const aiActionColumns = `id,task_id,call_id,tool_name,arguments,summary,command,requires_approval,risk_reason,mutating,status,output,error,truncated,exit_code,unknown,duration_ms,backup_path,created_at,completed_at`
+
+func scanAIAction(row interface{ Scan(...any) error }) (AIAction, error) {
+	var a AIAction
+	err := row.Scan(&a.ID, &a.TaskID, &a.CallID, &a.ToolName, &a.Arguments, &a.Summary, &a.Command, &a.RequiresApproval, &a.RiskReason, &a.Mutating, &a.Status, &a.Output, &a.Error, &a.Truncated, &a.ExitCode, &a.Unknown, &a.DurationMS, &a.BackupPath, &a.CreatedAt, &a.CompletedAt)
+	return a, err
+}
 
 func scanAITask(row interface{ Scan(...any) error }) (AITask, error) {
 	var t AITask
@@ -275,7 +293,7 @@ func AITaskDetails(ctx context.Context, db *sql.DB, id, user uuid.UUID) (AITask,
 	}
 	events := []AIEvent{}
 	actions := []AIAction{}
-	rows, err := db.QueryContext(ctx, `SELECT id,kind,phase,content,action_id,created_at FROM ai_events WHERE task_id=$1 ORDER BY id LIMIT 500`, id)
+	rows, err := db.QueryContext(ctx, `SELECT id,kind,phase,content,action_id,created_at FROM ai_events WHERE task_id=$1 ORDER BY id DESC LIMIT 500`, id)
 	if err != nil {
 		return t, nil, nil, err
 	}
@@ -292,18 +310,20 @@ func AITaskDetails(ctx context.Context, db *sql.DB, id, user uuid.UUID) (AITask,
 	if err != nil {
 		return t, nil, nil, err
 	}
-	rows, err = db.QueryContext(ctx, `SELECT id,task_id,call_id,tool_name,arguments,summary,command,requires_approval,risk_reason,mutating,status,output,error,truncated,exit_code,unknown,duration_ms,backup_path,created_at,completed_at FROM ai_actions WHERE task_id=$1 ORDER BY created_at,id LIMIT 100`, id)
+	rows, err = db.QueryContext(ctx, `SELECT `+aiActionColumns+` FROM ai_actions WHERE task_id=$1 ORDER BY created_at DESC,id DESC LIMIT 100`, id)
 	if err != nil {
 		return t, nil, nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var a AIAction
-		if err = rows.Scan(&a.ID, &a.TaskID, &a.CallID, &a.ToolName, &a.Arguments, &a.Summary, &a.Command, &a.RequiresApproval, &a.RiskReason, &a.Mutating, &a.Status, &a.Output, &a.Error, &a.Truncated, &a.ExitCode, &a.Unknown, &a.DurationMS, &a.BackupPath, &a.CreatedAt, &a.CompletedAt); err != nil {
+		a, err := scanAIAction(rows)
+		if err != nil {
 			return t, nil, nil, err
 		}
 		actions = append(actions, a)
 	}
+	slices.Reverse(events)
+	slices.Reverse(actions)
 	return t, events, actions, rows.Err()
 }
 
@@ -460,7 +480,7 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	if t.ArchivedAt != nil {
 		return t, ErrAITaskArchived
 	}
-	if t.Status != "completed" && t.Status != "awaiting_input" {
+	if !t.CanFollowUp() {
 		return t, ErrAITaskConflict
 	}
 	nextMode := t.ApprovalMode
@@ -478,9 +498,6 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 		if pending {
 			return t, ErrAITaskConflict
 		}
-	}
-	if t.Steps >= 24 {
-		return t, ErrAITaskStepLimit
 	}
 	var active int
 	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM ai_tasks WHERE id<>$1 AND user_id=$2 AND status IN ('queued','running','awaiting_approval','awaiting_input','cancel_requested')`, id, user).Scan(&active); err != nil {

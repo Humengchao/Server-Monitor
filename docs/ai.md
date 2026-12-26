@@ -43,7 +43,7 @@ SSH 与 Linux / Windows Agent 使用相同执行通道；远端操作权限由�
 
 规则支持 CPU、内存、磁盘、负载、延迟、离线六类指标。全账号规则也会应用到以后新增的自有服务器。标准模式可直接创建已启用规则；修改、删除或创建停用规则需要批准；只读模式禁止所有告警写入；完全自动模式按选定范围直接执行。结果记录规则 ID，可通过 AI 页的“告警规则”入口核对；规则参与现有告警引擎的后续评估，不会伪造已投递通知。未选择通知渠道的新规则只在面板记录告警。
 
-读取结果带采样及查询时间；采样过期不等于经过独立网络探测确认离线，没有数据也不等于 0% 使用率。分页结果包含总数和下一页位置；历史不足或聚合桶缺失会明确标识。单次面板结果最多 22 KiB，必要时缩小分页或重新聚合整个历史窗口，不直接截断 JSON。模型任务仍有 24 步上限，特别大的账号可依靠全账号汇总和资源风险榜先定位，再分批深入检查。
+读取结果带采样及查询时间；采样过期不等于经过独立网络探测确认离线，没有数据也不等于 0% 使用率。分页结果包含总数和下一页位置；历史不足或聚合桶缺失会明确标识。单次面板结果最多 22 KiB，必要时缩小分页或重新聚合整个历史窗口，不直接截断 JSON。特别大的账号可依靠全账号汇总和资源风险榜先定位，再分批深入检查。
 
 ## 自动执行与确认
 
@@ -88,7 +88,7 @@ MCP 插件填写完整的 **Streamable HTTP HTTPS 地址**（例如 `https://too
 ## 中断、记录和边界
 
 - 每账号最多两个活动任务，同一服务器同时只能有一个活动任务；后台每实例最多执行两个任务。
-- 每任务最多 24 次模型步骤，每段运行最多 20 分钟；单条命令最多 5 分钟。
+- 每段运行最多 20 分钟，单条命令最多 5 分钟。曾因旧版步数上限停止的任务可以发送补充说明，沿用原对话和操作记录。
 - 单步输出最多保留 64 KiB，送回模型的输出最多 24 KiB；文本文件工具最多处理 24 KiB。
 - 请求使用幂等 ID，重复提交同一请求不会重复创建或继续任务。命令开始前先写入动作记录。
 - 点击停止会取消模型请求及当前远程会话。已经完成的操作不会自动回滚；普通 SSH 上的脱离会话进程可能继续运行。
@@ -122,9 +122,9 @@ API Key 使用当前实例的 `ENCRYPTION_KEY` 加密存储，只由后端调用
 | --- | --- |
 | `POST /api/ai/tasks` | `{scope?,server_id?,provider_id,prompt,request_id,approval_mode?,skill_ids?,plugin_ids?}`；`scope=fleet` 不传服务器，`scope=server` 必须传自有服务器 ID。为兼容旧客户端，省略 scope 时按 server 处理；202 返回任务，缺省审批等级为 `standard` |
 | `GET /api/ai/tasks?limit=30&before=...` | `{tasks,next_cursor}`；`before` 使用上一页返回的不透明游标，最多 50 条 |
-| `GET /api/ai/tasks/:id` | `{task,events,actions}`；不返回内部模型会话、reasoning 或连接指纹 |
+| `GET /api/ai/tasks/:id` | `{task,events,actions,can_follow_up}`；返回最近 500 条事件和最近 100 项操作；`can_follow_up` 表示任务状态允许发送补充说明 |
 | `POST /api/ai/tasks/:id/cancel` | 返回任务；正在执行时先进入 `cancel_requested` |
-| `POST /api/ai/tasks/:id/messages` | `{message,request_id,approval_mode?}`；仅已完成或等待输入的任务可继续，省略审批等级时沿用当前等级 |
+| `POST /api/ai/tasks/:id/messages` | `{message,request_id,approval_mode?}`；已完成、等待输入或曾因旧版步数上限停止的任务可继续，省略审批等级时沿用当前等级 |
 | `POST /api/ai/tasks/:id/actions/:action_id/decision` | `{decision:"approve"}` 或 `{decision:"reject"}`；不接受替换命令或其他参数 |
 
 任务说明和补充消息最多 16,000 UTF-8 字节。中断或执行结果不明的任务不能直接续跑。
@@ -136,6 +136,6 @@ API Key 使用当前实例的 `ENCRYPTION_KEY` 加密存储，只由后端调用
 
 扩展接口均要求登录并校验账号所有权：`GET/POST /api/ai/skills`、`GET/PUT/DELETE /api/ai/skills/:id`；`GET/POST /api/ai/plugins`、`PUT/DELETE /api/ai/plugins/:id`、`POST /api/ai/plugins/:id/test`、`GET /api/ai/plugins/:id/tools`。没有绕过任务审批直接调用工具的 HTTP 接口。
 
-更新提供商、Skill 或插件时，必须发送编辑时取得的 `expected_updated_at`；缺失或旧版本返回 409。创建不需要版本。任务达到步数或上下文容量上限时也返回明确的 409，不会进入“提交结果未知”；已受理请求的重试仍只返回原任务。响应丢失后的恢复请求遇到 429/408 时保留原请求 ID，等待后重试。
+更新提供商、Skill 或插件时，必须发送编辑时取得的 `expected_updated_at`；缺失或旧版本返回 409。创建不需要版本。补充消息超出对话容量时返回 409；已受理请求的重试仍只返回原任务。响应丢失后的恢复请求遇到 429/408 时保留原请求 ID，等待后重试。
 
 MCP 工具调用在工具列表、初始化和 DNS 等等待结束后再次检查配置、任务、动作及租约；取消或撤权后不会发起新的工具调用。已开始的外部操作无法撤回。`nginx -t` 可能创建配置引用的日志文件，因此只读模式不执行它；标准和完全自动仍可直接执行此检查。Docker 诊断只返回明确选择的状态列，不自动传回容器启动参数。

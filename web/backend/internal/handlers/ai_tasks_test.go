@@ -85,22 +85,41 @@ func TestAITaskHTTPScopesOwnerAndRejectsDecisionOverrides(t *testing.T) {
 	if response.Code != 200 || !strings.Contains(response.Body.String(), `"status":"canceled"`) {
 		t.Fatal("cancel", response.Code, response.Body)
 	}
-	// An exhausted completed conversation is a definite rejection, never an
-	// ambiguous 500 that would leave clients retrying the same key forever.
-	for _, exhausted := range []string{"steps", "context"} {
-		steps, messages := 0, `[]`
-		if exhausted == "steps" {
-			steps = 24
-		} else {
-			messages = `[{"role":"assistant","content":"` + strings.Repeat("x", 256*1024) + `"}]`
-		}
-		if _, err := db.Raw.Exec(`UPDATE ai_tasks SET status='completed',steps=$2,messages=$3 WHERE id=$1`, task.ID, steps, messages); err != nil {
+	for _, saved := range []struct {
+		status string
+		detail string
+		steps  int
+	}{
+		{status: "completed", steps: 30},
+		{status: "failed", steps: 24, detail: "Task reached its 24-step limit. Review the results and start a new task for remaining work."},
+	} {
+		if _, err := db.Raw.Exec(`UPDATE ai_tasks SET status=$2,steps=$3,error=$4 WHERE id=$1`, task.ID, saved.status, saved.steps, saved.detail); err != nil {
 			t.Fatal(err)
 		}
-		response = request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
-		if response.Code != 409 || !strings.Contains(response.Body.String(), "start a new task") {
-			t.Fatalf("%s limit: %d %s", exhausted, response.Code, response.Body)
+		response = request(owner, "GET", path, nil)
+		if response.Code != 200 || !strings.Contains(response.Body.String(), `"can_follow_up":true`) {
+			t.Fatalf("%s task details: %d %s", saved.status, response.Code, response.Body)
 		}
+		response = request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
+		var resumed models.AITask
+		if err := json.Unmarshal(response.Body.Bytes(), &resumed); response.Code != 202 || err != nil || resumed.ID != task.ID || resumed.Status != "queued" || resumed.Steps != saved.steps || resumed.Error != "" {
+			t.Fatalf("continue %s task: %d %s", saved.status, response.Code, response.Body)
+		}
+	}
+	if _, err := db.Raw.Exec(`UPDATE ai_tasks SET status='failed',error='Execution outcome is unknown' WHERE id=$1`, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	response = request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
+	if response.Code != 409 {
+		t.Fatalf("unknown outcome: %d %s", response.Code, response.Body)
+	}
+	messages := `[{"role":"assistant","content":"` + strings.Repeat("x", 256*1024) + `"}]`
+	if _, err := db.Raw.Exec(`UPDATE ai_tasks SET status='completed',error='',messages=$2 WHERE id=$1`, task.ID, messages); err != nil {
+		t.Fatal(err)
+	}
+	response = request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
+	if response.Code != 409 || !strings.Contains(response.Body.String(), "start a new task") {
+		t.Fatalf("conversation limit: %d %s", response.Code, response.Body)
 	}
 	archive := request(owner, "PATCH", path+"/archive", map[string]bool{"archived": true})
 	if archive.Code != 200 || !strings.Contains(archive.Body.String(), `"archived_at":`) {

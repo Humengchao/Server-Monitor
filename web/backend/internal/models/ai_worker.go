@@ -229,21 +229,22 @@ func FinishAITask(ctx context.Context, db *sql.DB, id uuid.UUID, worker, status,
 }
 
 func PendingApprovedAIAction(ctx context.Context, db *sql.DB, id, user uuid.UUID) (*AIAction, error) {
-	_, _, actions, err := AITaskDetails(ctx, db, id, user)
+	rows, err := db.QueryContext(ctx, `SELECT `+aiActionColumns+` FROM ai_actions
+	 WHERE task_id=(SELECT id FROM ai_tasks WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL)
+	 AND status IN ('approved','running','pending') LIMIT 2`, id, user)
 	if err != nil {
 		return nil, err
 	}
-	var pending *AIAction
-	for _, a := range actions {
-		if a.Status == "approved" {
-			if pending != nil {
-				return nil, errors.New("multiple pending operations")
-			}
-			copy := a
-			pending = &copy
-		} else if a.Status == "running" || a.Status == "pending" {
-			return nil, ErrAITaskConflict
-		}
+	defer rows.Close()
+	if !rows.Next() {
+		return nil, rows.Err()
 	}
-	return pending, nil
+	action, err := scanAIAction(rows)
+	if err != nil {
+		return nil, err
+	}
+	if action.Status != "approved" || rows.Next() {
+		return nil, ErrAITaskConflict
+	}
+	return &action, rows.Err()
 }
