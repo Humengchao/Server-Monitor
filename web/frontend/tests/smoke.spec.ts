@@ -93,6 +93,7 @@ test('a rejected saved session opens sign-in directly and returns to the request
   await password.fill('wrong-password');
   await submit.click();
   await expect(page.getByText('invalid credentials', { exact: true })).toBeVisible();
+  await expect(submit).toHaveAttribute('aria-busy', 'false');
   await password.fill('correct-password');
   await submit.click();
 

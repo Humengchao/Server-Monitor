@@ -70,7 +70,7 @@ export default function Login() {
             <Input.Password autoComplete="current-password" aria-label={t('login.passwordPlaceholder')} prefix={<LockOutlined />} placeholder={t('login.passwordPlaceholder')} />
           </Form.Item>
           <Form.Item className="auth-submit">
-            <Button type="primary" htmlType="submit" loading={loading} block>
+            <Button type="primary" htmlType="submit" loading={loading} aria-label={t('login.submit')} aria-busy={loading} block>
               {t('login.submit')}
             </Button>
           </Form.Item>

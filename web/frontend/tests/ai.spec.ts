@@ -370,7 +370,7 @@ test('the entire panel starts without choosing a server and keeps its scope for 
   await header.getByRole('button', { name: 'Refresh', exact: true }).click();
   await page.getByRole('textbox', { name: 'Task instructions' }).fill('Check the 24-hour history for the busiest server');
   await page.getByRole('button', { name: 'Send follow-up', exact: true }).click();
-  expect(state.writes.find(item => item.path.endsWith('/messages'))?.body).toMatchObject({ message: 'Check the 24-hour history for the busiest server' });
+  await expect.poll(() => state.writes.find(item => item.path.endsWith('/messages'))?.body).toMatchObject({ message: 'Check the 24-hour history for the busiest server' });
   await page.getByRole('button', { name: 'New task', exact: true }).click();
   await expect(page.getByRole('radio', { name: 'Entire panel', exact: true })).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByRole('combobox', { name: 'Target server', exact: true })).toHaveCount(0);
