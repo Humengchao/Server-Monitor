@@ -120,8 +120,9 @@ test('browser back protects edits and save preserves CRLF', async ({ page }) => 
   const guard = page.getByRole('dialog').filter({ hasText: en['files.discardTitle'] });
   await expect(guard).toBeVisible();
   await guard.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(guard).toBeHidden();
   await expect(page.locator('.cm-content')).toContainText('9090');
-  await page.locator('.cm-content').press('ControlOrMeta+s');
+  await page.getByRole('button', { name: en['common.save'], exact: true }).click();
   await expect.poll(state.content).toBe('enabled: false\r\nport: 9090\r\n');
   await page.locator('.ant-modal-footer').getByRole('button', { name: en['files.close'], exact: true }).click();
   await page.evaluate(() => history.back());
