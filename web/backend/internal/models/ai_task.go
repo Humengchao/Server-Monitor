@@ -19,6 +19,8 @@ var ErrAITaskLimit = errors.New("finish or cancel the active task on this server
 var ErrAIRequestConflict = errors.New("this request ID was already used with different content; use a new request ID")
 var ErrAITaskStepLimit = errors.New("Task reached its 24-step limit. Review the results and start a new task for remaining work.")
 var ErrAIConversationLimit = errors.New("Conversation size limit reached; start a new task with the remaining work.")
+var ErrAITaskHistoryActive = errors.New("finish or cancel the active task before archiving or deleting it")
+var ErrAITaskArchived = errors.New("restore this archived conversation before continuing")
 
 type AITask struct {
 	Scope               string               `json:"scope"`
@@ -43,6 +45,8 @@ type AITask struct {
 	CompletionTokens    int64                `json:"completion_tokens"`
 	CreatedAt           time.Time            `json:"created_at"`
 	UpdatedAt           time.Time            `json:"updated_at"`
+	ArchivedAt          *time.Time           `json:"archived_at,omitempty"`
+	DeletedAt           *time.Time           `json:"-"`
 	ApprovalMode        string               `json:"approval_mode"`
 	InitialApprovalMode string               `json:"initial_approval_mode"`
 	Options             json.RawMessage      `json:"-"`
@@ -80,21 +84,25 @@ type AIAction struct {
 	CompletedAt      *time.Time      `json:"completed_at,omitempty"`
 }
 
-const aiTaskColumns = `id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,status,error,messages,target_fingerprint,provider_fingerprint,worker_id,steps,prompt_tokens,completion_tokens,created_at,updated_at,approval_mode,options,scope,COALESCE(initial_approval_mode,approval_mode)`
+const aiTaskColumns = `id,user_id,server_id,server_name,server_type,provider_id,provider_name,model,request_id,prompt,status,error,messages,target_fingerprint,provider_fingerprint,worker_id,steps,prompt_tokens,completion_tokens,created_at,updated_at,approval_mode,options,scope,COALESCE(initial_approval_mode,approval_mode),archived_at,deleted_at`
 
 func scanAITask(row interface{ Scan(...any) error }) (AITask, error) {
 	var t AITask
-	err := row.Scan(&t.ID, &t.UserID, &t.ServerID, &t.ServerName, &t.ServerType, &t.ProviderID, &t.ProviderName, &t.Model, &t.RequestID, &t.Prompt, &t.Status, &t.Error, &t.Messages, &t.TargetFingerprint, &t.ProviderFingerprint, &t.WorkerID, &t.Steps, &t.PromptTokens, &t.CompletionTokens, &t.CreatedAt, &t.UpdatedAt, &t.ApprovalMode, &t.Options, &t.Scope, &t.InitialApprovalMode)
+	err := row.Scan(&t.ID, &t.UserID, &t.ServerID, &t.ServerName, &t.ServerType, &t.ProviderID, &t.ProviderName, &t.Model, &t.RequestID, &t.Prompt, &t.Status, &t.Error, &t.Messages, &t.TargetFingerprint, &t.ProviderFingerprint, &t.WorkerID, &t.Steps, &t.PromptTokens, &t.CompletionTokens, &t.CreatedAt, &t.UpdatedAt, &t.ApprovalMode, &t.Options, &t.Scope, &t.InitialApprovalMode, &t.ArchivedAt, &t.DeletedAt)
 	if err == nil {
 		_, err = t.DecodeOptions()
 	}
 	return t, err
 }
 func GetAITask(ctx context.Context, db *sql.DB, id, user uuid.UUID) (AITask, error) {
-	return scanAITask(db.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2`, id, user))
+	return scanAITask(db.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL`, id, user))
 }
 func FindAITaskRequest(ctx context.Context, db *sql.DB, user, request uuid.UUID) (AITask, error) {
-	return scanAITask(db.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE user_id=$1 AND request_id=$2`, user, request))
+	task, err := scanAITask(db.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE user_id=$1 AND request_id=$2`, user, request))
+	if err == nil && task.DeletedAt != nil {
+		return AITask{}, ErrAIRequestConflict
+	}
+	return task, err
 }
 
 func CreateAITask(ctx context.Context, db *sql.DB, t *AITask) error {
@@ -126,7 +134,7 @@ func CreateAITask(ctx context.Context, db *sql.DB, t *AITask) error {
 	}
 	previous, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE user_id=$1 AND request_id=$2`, t.UserID, t.RequestID))
 	if err == nil {
-		if previous.ServerID != t.ServerID || previous.ProviderID != t.ProviderID || previous.Prompt != t.Prompt || !previous.MatchesSelection(selection) {
+		if previous.DeletedAt != nil || previous.ServerID != t.ServerID || previous.ProviderID != t.ProviderID || previous.Prompt != t.Prompt || !previous.MatchesSelection(selection) {
 			return ErrAIRequestConflict
 		}
 		*t = previous
@@ -170,7 +178,43 @@ func CreateAITask(ctx context.Context, db *sql.DB, t *AITask) error {
 }
 
 func ListAITasks(ctx context.Context, db *sql.DB, user uuid.UUID, limit int, before string) ([]AITask, string, error) {
-	query := `SELECT ` + aiTaskColumns + ` FROM ai_tasks WHERE user_id=$1`
+	return listAITasks(ctx, db, user, limit, before, "")
+}
+
+// Read the active section and the paged history from the same snapshot so a
+// task finishing between the two reads cannot disappear from both lists.
+func ListAITaskHistory(ctx context.Context, db *sql.DB, user uuid.UUID, limit int, before, view string) ([]AITask, []AITask, string, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return nil, nil, "", err
+	}
+	defer tx.Rollback()
+	tasks, next, err := listAITasks(ctx, tx, user, limit, before, view)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	active, _, err := listAITasks(ctx, tx, user, 50, "", "active")
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return tasks, active, next, tx.Commit()
+}
+
+func listAITasks(ctx context.Context, db interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, user uuid.UUID, limit int, before, view string) ([]AITask, string, error) {
+	query := `SELECT ` + aiTaskColumns + ` FROM ai_tasks WHERE user_id=$1 AND deleted_at IS NULL`
+	if view == "archived" {
+		query += ` AND archived_at IS NOT NULL`
+	} else {
+		query += ` AND archived_at IS NULL`
+	}
+	switch view {
+	case "history":
+		query += ` AND status NOT IN ('queued','running','awaiting_approval','awaiting_input','cancel_requested')`
+	case "active":
+		query += ` AND status IN ('queued','running','awaiting_approval','awaiting_input','cancel_requested')`
+	}
 	args := []any{user}
 	if before != "" {
 		raw, e := base64.RawURLEncoding.DecodeString(before)
@@ -269,7 +313,7 @@ func CancelAITask(ctx context.Context, db *sql.DB, id, user uuid.UUID) (AITask, 
 		return AITask{}, err
 	}
 	defer tx.Rollback()
-	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 FOR UPDATE`, id, user))
+	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, user))
 	if err != nil {
 		return t, err
 	}
@@ -302,7 +346,7 @@ func DecideAIAction(ctx context.Context, db *sql.DB, id, action, user uuid.UUID,
 		return AITask{}, err
 	}
 	defer tx.Rollback()
-	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 FOR UPDATE`, id, user))
+	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 AND archived_at IS NULL AND deleted_at IS NULL FOR UPDATE`, id, user))
 	if err != nil {
 		return t, err
 	}
@@ -369,6 +413,9 @@ func FindAITaskMessageRequest(ctx context.Context, db *sql.DB, id, user, request
 	var digest string
 	err = db.QueryRowContext(ctx, `SELECT message_hash FROM ai_task_messages WHERE task_id=$1 AND request_id=$2`, id, request).Scan(&digest)
 	if errors.Is(err, sql.ErrNoRows) {
+		if task.ArchivedAt != nil {
+			return task, false, ErrAITaskArchived
+		}
 		return task, false, nil
 	}
 	if err != nil {
@@ -395,7 +442,7 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	if err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, user).Scan(&owner); err != nil {
 		return AITask{}, err
 	}
-	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 FOR UPDATE`, id, user))
+	t, err := scanAITask(tx.QueryRowContext(ctx, `SELECT `+aiTaskColumns+` FROM ai_tasks WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, user))
 	if err != nil {
 		return t, err
 	}
@@ -409,6 +456,9 @@ func ContinueAITask(ctx context.Context, db *sql.DB, id, user, request uuid.UUID
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return t, err
+	}
+	if t.ArchivedAt != nil {
+		return t, ErrAITaskArchived
 	}
 	if t.Status != "completed" && t.Status != "awaiting_input" {
 		return t, ErrAITaskConflict

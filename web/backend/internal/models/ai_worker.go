@@ -25,7 +25,7 @@ func ExpireAILeases(ctx context.Context, db *sql.DB) error {
 }
 func ClaimAITask(ctx context.Context, db *sql.DB, worker string) (AITask, error) {
 	return scanAITask(db.QueryRowContext(ctx, `UPDATE ai_tasks SET status='running',worker_id=$1,lease_until=NOW()+INTERVAL '45 seconds',updated_at=NOW()
- WHERE id=(SELECT id FROM ai_tasks WHERE status='queued' ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING `+aiTaskColumns, worker))
+ WHERE id=(SELECT id FROM ai_tasks WHERE status='queued' AND archived_at IS NULL AND deleted_at IS NULL ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING `+aiTaskColumns, worker))
 }
 func HeartbeatAITask(ctx context.Context, db *sql.DB, id uuid.UUID, worker string) (string, error) {
 	var status string

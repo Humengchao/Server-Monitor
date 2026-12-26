@@ -57,17 +57,33 @@ async function setup(page: Page) {
         state.details.set(created.id, { task: created, events: [{ id: 1, kind: 'user', content: body.prompt, created_at: created.created_at }], actions: [] });
         state.tasks = [created, ...state.tasks]; return route.fulfill({ status: 202, json: created });
       }
-      return route.fulfill({ json: { tasks: state.tasks } });
+      const activeTasks = state.tasks.filter(task => ['queued', 'running', 'awaiting_approval', 'awaiting_input', 'cancel_requested'].includes(task.status));
+      const archived = url.searchParams.get('view') === 'archived';
+      const tasks = state.tasks.filter(task => !activeTasks.includes(task) && !!task.archived_at === archived);
+      const start = tasks.findIndex(task => task.id === url.searchParams.get('before')) + 1;
+      const limit = Number(url.searchParams.get('limit') || 30);
+      return route.fulfill({ json: { tasks: tasks.slice(start, start + limit), active_tasks: activeTasks, next_cursor: tasks.length > start + limit ? tasks[start + limit - 1].id : '' } });
     }
     const match = path.match(/^\/api\/ai\/tasks\/([^/]+)(.*)$/);
     if (match) {
       const [, id, rest] = match, detail = state.details.get(id);
       if (!detail) return route.fulfill({ status: 404, json: { error: 'task not found' } });
+      if (!rest && request.method() === 'DELETE') {
+        state.tasks = state.tasks.filter(task => task.id !== id);
+        state.details.delete(id);
+        return route.fulfill({ status: 204 });
+      }
+      if (rest === '/archive' && request.method() === 'PATCH') {
+        detail.task = { ...detail.task, archived_at: request.postDataJSON().archived ? new Date(observedAt).toISOString() : undefined };
+        state.tasks = state.tasks.map(task => task.id === id ? detail.task : task);
+        return route.fulfill({ json: detail.task });
+      }
       if (!rest) { state.reads.push(id); if (state.holdRead === id) { state.held = route; return; } return route.fulfill({ json: { ...detail, reasoning_content: 'PRIVATE REASONING MUST NOT RENDER' } }); }
-      if (rest === '/cancel') { detail.task = { ...detail.task, status: 'canceled' }; return route.fulfill({ json: detail.task }); }
+      if (rest === '/cancel') { detail.task = { ...detail.task, status: 'canceled' }; state.tasks = state.tasks.map(task => task.id === id ? detail.task : task); return route.fulfill({ json: detail.task }); }
       if (rest === '/messages') {
         const body = request.postDataJSON();
         detail.task = { ...detail.task, initial_approval_mode: detail.task.initial_approval_mode || detail.task.approval_mode || 'standard', approval_mode: body.approval_mode || detail.task.approval_mode, status: 'running' };
+        state.tasks = state.tasks.map(task => task.id === id ? detail.task : task);
         return route.fulfill({ status: 202, json: detail.task });
       }
       if (rest.endsWith('/decision')) {
@@ -681,6 +697,91 @@ test('changing or leaving a task cancels pending reads but never cancels the bac
   await page.clock.fastForward(10000);
   expect(state.writes.filter(item => item.path.endsWith('/cancel'))).toHaveLength(0);
   expect(state.errors).toEqual([]);
+});
+
+test('active conversations stay above server and panel history across pages and views', async ({ page }) => {
+  const state = await setup(page);
+  state.tasks.push(
+    task('running', 'running'),
+    { ...task('panel-history'), scope: 'fleet' },
+    { ...task('same-server'), server_name: 'Previous server name' },
+    { ...task('different-server'), server_id: 'server-two', server_name: 'Production web' },
+    ...Array.from({ length: 30 }, (_, index) => task(`older-${index}`)),
+  );
+  await page.goto('/ai');
+  const sidebar = page.getByRole('complementary', { name: 'Task history' });
+  const active = sidebar.getByRole('region', { name: 'Active conversations' });
+  const groups = sidebar.locator('.ai-history-group');
+  await expect(active.locator('.ai-history-item')).toHaveText(/Task running/);
+  await expect(active.getByRole('button', { name: /Actions for/ })).toHaveCount(0);
+  await expect(groups.locator('summary')).toHaveText(['Entire panel', 'Production web', 'Staging web']);
+  await expect(groups.nth(1).locator('.ai-history-item').filter({ hasText: /history-one|same-server/ })).toHaveCount(2);
+  await expect(groups.nth(2).locator('.ai-history-item')).toContainText('Task different-server');
+  await sidebar.getByRole('button', { name: 'Older tasks' }).click();
+  await expect(groups.locator('summary')).toHaveText(['Production web']);
+  await expect(active.locator('.ai-history-item')).toHaveCount(1);
+  await sidebar.getByRole('button', { name: 'Archived', exact: true }).click();
+  await expect(sidebar.getByText('No archived conversations')).toBeVisible();
+  await expect(active.locator('.ai-history-item')).toHaveCount(1);
+});
+
+test('archive, restore and confirmed deletion keep the selected conversation in sync', async ({ page }) => {
+  const state = await setup(page);
+  await page.goto('/ai?task=history-one');
+  const row = page.locator('.ai-history-item').filter({ hasText: 'Task history-one' });
+  const options = page.getByRole('button', { name: 'Actions for Task history-one' });
+  const composer = page.getByRole('textbox', { name: 'Task instructions' });
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Archive conversation' }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByText('The requested service is configured.')).toBeVisible();
+  await expect(composer).toHaveCount(0);
+  await page.getByRole('button', { name: 'Archived', exact: true }).click();
+  await expect(row).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('This conversation is archived.')).toBeVisible();
+  await page.getByRole('button', { name: 'Restore conversation', exact: true }).click();
+  await expect(composer).toBeVisible();
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Delete conversation' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(row).toBeVisible();
+  expect(state.writes.some(write => write.method === 'DELETE')).toBe(false);
+  await options.click();
+  await page.getByRole('menuitem', { name: 'Delete conversation' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(page).toHaveURL(/\/ai\?server=server-one$/);
+  await expect(row).toHaveCount(0);
+  await page.goto('/ai?task=history-one');
+  await expect(page.locator('.ai-conversation-body').getByRole('alert')).toBeVisible();
+  await expect(page.getByText('The requested service is configured.')).toHaveCount(0);
+});
+
+test('the desktop separator resizes both panes and remembers its width', async ({ page }) => {
+  await setup(page);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/ai');
+  const separator = page.getByRole('separator', { name: 'Resize conversation sidebar' });
+  const sidebar = page.locator('.ai-sidebar');
+  const conversation = page.locator('.ai-conversation');
+  const initialSidebar = (await sidebar.boundingBox())!.width;
+  const initialConversation = (await conversation.boundingBox())!.width;
+  const grip = (await separator.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 96, grip.y + grip.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(separator).toHaveAttribute('aria-valuenow', String(initialSidebar + 96));
+  expect((await conversation.boundingBox())!.width).toBe(initialConversation - 96);
+  await page.reload();
+  await expect(separator).toHaveAttribute('aria-valuenow', String(initialSidebar + 96));
+  await separator.focus();
+  await separator.press('ArrowLeft');
+  await expect(separator).toHaveAttribute('aria-valuenow', String(initialSidebar + 80));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(separator).toHaveCount(0);
+  await page.getByRole('button', { name: 'Task history', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('.ai-history-group')).toContainText('Production web');
 });
 
 test('provider edits keep saved keys blank, require a new key for another endpoint, and never persist secrets in browser storage', async ({ page }) => {

@@ -27,6 +27,8 @@ func RegisterAITaskRoutes(group *gin.RouterGroup, worker *services.AITaskWorker)
 	tasks.GET("", h.List)
 	tasks.POST("", middleware.RateLimit(6, time.Minute), h.Create)
 	tasks.GET("/:id", h.Get)
+	tasks.PATCH("/:id/archive", h.Archive)
+	tasks.DELETE("/:id", h.Delete)
 	tasks.POST("/:id/cancel", h.Cancel)
 	tasks.POST("/:id/messages", middleware.RateLimit(12, time.Minute), h.Message)
 	tasks.POST("/:id/actions/:action_id/decision", middleware.RateLimit(30, time.Minute), h.Decide)
@@ -47,7 +49,7 @@ func aiTaskError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		c.JSON(404, gin.H{"error": "task, server or provider not found"})
-	case errors.Is(err, models.ErrAITaskConflict), errors.Is(err, models.ErrAITaskLimit), errors.Is(err, models.ErrAIRequestConflict), errors.Is(err, models.ErrAITaskStepLimit), errors.Is(err, models.ErrAIConversationLimit):
+	case errors.Is(err, models.ErrAITaskConflict), errors.Is(err, models.ErrAITaskLimit), errors.Is(err, models.ErrAIRequestConflict), errors.Is(err, models.ErrAITaskStepLimit), errors.Is(err, models.ErrAIConversationLimit), errors.Is(err, models.ErrAITaskHistoryActive), errors.Is(err, models.ErrAITaskArchived):
 		c.JSON(409, gin.H{"error": err.Error()})
 	case errors.Is(err, models.ErrAIProviderDisabled), errors.Is(err, models.ErrAIPluginDisabled), errors.Is(err, models.ErrAITaskOptions), errors.Is(err, models.ErrAITaskScope), errors.Is(err, models.ErrAIApprovalModeLimit), errors.Is(err, services.ErrAISecretInput), errors.Is(err, services.ErrAIAgentNotEnrolled):
 		c.JSON(400, gin.H{"error": err.Error()})
@@ -124,14 +126,65 @@ func (h *AITaskHandler) List(c *gin.Context) {
 		c.JSON(400, gin.H{"error": "invalid task cursor"})
 		return
 	}
+	view := c.Query("view")
+	if view != "" && view != "history" && view != "archived" {
+		c.JSON(400, gin.H{"error": "invalid task history view"})
+		return
+	}
 	ctx, cancel, db, user := aiContext(c)
 	defer cancel()
+	if view != "" {
+		tasks, active, next, err := models.ListAITaskHistory(ctx, db.Raw, user, limit, before, view)
+		if err != nil {
+			aiTaskError(c, err)
+			return
+		}
+		c.JSON(200, gin.H{"tasks": tasks, "active_tasks": active, "next_cursor": next})
+		return
+	}
 	tasks, next, err := models.ListAITasks(ctx, db.Raw, user, limit, before)
 	if err != nil {
 		aiTaskError(c, err)
 		return
 	}
 	c.JSON(200, gin.H{"tasks": tasks, "next_cursor": next})
+}
+func (h *AITaskHandler) Archive(c *gin.Context) {
+	id, ok := aiTaskID(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		Archived *bool `json:"archived"`
+	}
+	if !readAITaskRequest(c, &req) {
+		return
+	}
+	if req.Archived == nil {
+		c.JSON(400, gin.H{"error": "choose whether to archive the task"})
+		return
+	}
+	ctx, cancel, db, user := aiContext(c)
+	defer cancel()
+	task, err := models.SetAITaskArchived(ctx, db.Raw, id, user, *req.Archived)
+	if err != nil {
+		aiTaskError(c, err)
+		return
+	}
+	c.JSON(200, task)
+}
+func (h *AITaskHandler) Delete(c *gin.Context) {
+	id, ok := aiTaskID(c)
+	if !ok {
+		return
+	}
+	ctx, cancel, db, user := aiContext(c)
+	defer cancel()
+	if err := models.DeleteAITask(ctx, db.Raw, id, user); err != nil {
+		aiTaskError(c, err)
+		return
+	}
+	c.Status(204)
 }
 func (h *AITaskHandler) Get(c *gin.Context) {
 	id, ok := aiTaskID(c)

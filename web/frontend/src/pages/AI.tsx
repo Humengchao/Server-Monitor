@@ -1,11 +1,12 @@
 import { apiError } from '../utils/apiError';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Alert, App, AutoComplete, Button, Drawer, Empty, Form, Input, Modal, Select, Space, Spin, Switch, Tag, Typography } from 'antd';
-import { ApiOutlined, BellOutlined, CheckOutlined, CloseOutlined, CloudServerOutlined, CodeOutlined, DashboardOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, HistoryOutlined, KeyOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, SafetyCertificateOutlined, SendOutlined, SettingOutlined, StopOutlined } from '@ant-design/icons';
+import { Alert, App, AutoComplete, Button, Drawer, Dropdown, Empty, Form, Input, Modal, Select, Space, Spin, Switch, Tag, Typography } from 'antd';
+import { ApiOutlined, BellOutlined, CheckOutlined, CloseOutlined, CloudServerOutlined, CodeOutlined, DashboardOutlined, DeleteOutlined, EditOutlined, ExperimentOutlined, HistoryOutlined, InboxOutlined, KeyOutlined, MoreOutlined, PlusOutlined, ReloadOutlined, RobotOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, SettingOutlined, StopOutlined } from '@ant-design/icons';
+import type { CSSProperties } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { aiApi } from '../api/ai';
-import type { AIAction, AIApprovalMode, AIEvent, AIModelCatalog, AIPlugin, AIProvider, AIProviderInput, AIProviderKind, AISkill, AITask, AITaskDetail, AITaskInput, AITaskScope, AITaskStatus } from '../api/ai';
+import type { AIAction, AIApprovalMode, AIEvent, AIModelCatalog, AIPlugin, AIProvider, AIProviderInput, AIProviderKind, AISkill, AITask, AITaskDetail, AITaskHistoryView, AITaskInput, AITaskScope, AITaskStatus } from '../api/ai';
 import { serversApi } from '../api/servers';
 import type { Server } from '../api/servers';
 import { usePolling } from '../hooks/usePolling';
@@ -182,6 +183,14 @@ function ConversationTurn({ turn, task, busy, onDecision }: { turn: AIConversati
 }
 
 type Submission = AITaskInput & { taskId?: string; workspace: string };
+type HistoryPage = { view: AITaskHistoryView; cursor: string; previous: string[] };
+const firstHistoryPage: HistoryPage = { view: 'history', cursor: '', previous: [] };
+const sidebarWidthKey = 'ai-sidebar-width';
+const minSidebarWidth = 156;
+const maxSidebarWidth = 520;
+const mainPaneMinWidth = 320;
+const splitterWidth = 8;
+const isFleetTask = (task: AITask) => task.scope === 'fleet' || task.server_type === 'panel';
 export default function AI() {
   const { t, i18n } = useTranslation('ai');
   const { message, modal } = App.useApp();
@@ -196,6 +205,12 @@ export default function AI() {
   const [prompt, setPrompt] = useState('');
   const [settings, setSettings] = useState(false);
   const compact = useMediaQuery('(max-width: 700px)');
+  const narrowDesktop = useMediaQuery('(max-width: 1100px)');
+  const workspaceElement = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; width: number } | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const [preferredWidth, setPreferredWidth] = useState(() => Number(localStorage.getItem(sidebarWidthKey)) || 0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [extensionsOpen, setExtensionsOpen] = useState(false);
   const [skills, setSkills] = useState<AISkill[]>([]);
@@ -207,8 +222,8 @@ export default function AI() {
   const [conversationModes, setConversationModes] = useState<Record<string, AIApprovalMode>>({});
   const [loadError, setLoadError] = useState(false);
   const [metadataLoading, setMetadataLoading] = useState(true);
-  const [page, setPage] = useState({ cursor: '', previous: [] as string[] });
-  const [history, setHistory] = useState<{ page: typeof page; tasks: AITask[]; next?: string } | null>(null);
+  const [page, setPage] = useState(firstHistoryPage);
+  const [history, setHistory] = useState<{ page: HistoryPage; tasks: AITask[]; active: AITask[]; next?: string } | null>(null);
   const [historyError, setHistoryError] = useState(false);
   const [detail, setDetail] = useState<AITaskDetail | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -230,9 +245,36 @@ export default function AI() {
   const selectedTask = useRef(taskId);
   const selectedWorkspace = useRef(workspace);
   const decisionModal = useRef<ReturnType<typeof modal.confirm> | null>(null);
+  const deleteModal = useRef<ReturnType<typeof modal.confirm> | null>(null);
   const current = detail?.task.id === taskId ? detail : null;
   const currentTask = current?.task;
-  const rows = history?.page === page ? history.tasks : [];
+  const activeTasks = history?.active ?? [];
+  const historyPage = history?.page === page ? history : null;
+  const language = i18n.language;
+  const groupedHistory = useMemo(() => {
+    const groups = new Map<string, { key: string; name: string; fleet: boolean; tasks: AITask[] }>();
+    for (const task of historyPage?.tasks ?? []) {
+      const fleet = isFleetTask(task);
+      const key = fleet ? 'fleet' : task.server_id;
+      let group = groups.get(key);
+      if (!group) {
+        const name = fleet ? t('scope_fleet') : servers.find(server => server.id === task.server_id)?.name || task.server_name;
+        group = { key, name, fleet, tasks: [] };
+        groups.set(key, group);
+      }
+      group.tasks.push(task);
+    }
+    return [...groups.values()].sort((a, b) => Number(b.fleet) - Number(a.fleet) || a.name.localeCompare(b.name, language));
+  }, [historyPage, servers, t, language]);
+  const availableSidebarWidth = workspaceWidth
+    ? Math.max(minSidebarWidth, Math.min(maxSidebarWidth, workspaceWidth - mainPaneMinWidth - splitterWidth))
+    : maxSidebarWidth;
+  const sidebarWidth = Math.max(minSidebarWidth, Math.min(availableSidebarWidth, preferredWidth || (narrowDesktop ? 190 : 220)));
+  const resizeSidebar = (width: number) => {
+    const next = Math.round(Math.max(minSidebarWidth, Math.min(availableSidebarWidth, width)));
+    setPreferredWidth(next);
+    localStorage.setItem(sidebarWidthKey, String(next));
+  };
   const enabledProviders = providers.filter(provider => provider.enabled && provider.has_api_key);
   const selectedProviderId = uncertain?.provider_id ?? providerId;
   const chosenProvider = providers.find(provider => provider.id === selectedProviderId);
@@ -244,7 +286,7 @@ export default function AI() {
   const selectedSkills = uncertain?.skill_ids ?? skillIds;
   const selectedPlugins = uncertain?.plugin_ids ?? pluginIds;
   const extensionsUnavailable = selectedSkills.some(id => !skills.some(skill => skill.id === id)) || selectedPlugins.some(id => !plugins.some(plugin => plugin.id === id && plugin.enabled));
-  const canFollowup = currentTask && ['awaiting_input', 'completed'].includes(currentTask.status);
+  const canFollowup = currentTask && !currentTask.archived_at && ['awaiting_input', 'completed'].includes(currentTask.status);
   const canCancel = currentTask && activeStatuses.includes(currentTask.status) && currentTask.status !== 'cancel_requested';
   const readMetadata = useCallback(async () => {
     if (!mounted.current) return;
@@ -262,12 +304,12 @@ export default function AI() {
     finally { if (metadataRequest.current === controller) { metadataRequest.current = null; if (mounted.current) setMetadataLoading(false); } }
   }, []);
   const readHistory = useCallback(async () => {
-    if (!mounted.current || historyRequest.current) return;
+    if (!mounted.current || historyRequest.current || mutation.current) return;
     const controller = new AbortController(); historyRequest.current = controller;
     try {
-      const response = await aiApi.tasks(page.cursor, controller.signal);
+      const response = await aiApi.tasks(page.view, page.cursor, controller.signal);
       if (!mounted.current || controller.signal.aborted) return;
-      setHistory({ page, tasks: response.data.tasks || [], next: response.data.next_cursor }); setHistoryError(false);
+      setHistory({ page, tasks: response.data.tasks || [], active: response.data.active_tasks || [], next: response.data.next_cursor }); setHistoryError(false);
     } catch { if (!controller.signal.aborted && mounted.current) setHistoryError(true); }
     finally { if (historyRequest.current === controller) historyRequest.current = null; }
   }, [page]);
@@ -279,13 +321,25 @@ export default function AI() {
       if (!mounted.current || controller.signal.aborted || selectedTask.current !== taskId) return;
       setDetail(response.data); setDetailError(null);
     } catch (error) {
-      if (!controller.signal.aborted && mounted.current && selectedTask.current === taskId) setDetailError((error as { response?: { status?: number } }).response?.status === 404 ? 'selectedMissing' : 'taskFailed');
+      if (!controller.signal.aborted && mounted.current && selectedTask.current === taskId) {
+        const missing = (error as { response?: { status?: number } }).response?.status === 404;
+        if (missing) setDetail(previous => previous?.task.id === taskId ? null : previous);
+        setDetailError(missing ? 'selectedMissing' : 'taskFailed');
+      }
     } finally { if (detailRequest.current === controller) detailRequest.current = null; }
   }, [taskId]);
   useEffect(() => {
     mounted.current = true; const timer = window.setTimeout(() => { void readMetadata(); }, 0);
-    return () => { mounted.current = false; window.clearTimeout(timer); metadataRequest.current?.abort(); historyRequest.current?.abort(); detailRequest.current?.abort(); mutation.current?.abort(); decisionModal.current?.destroy(); };
+    return () => { mounted.current = false; window.clearTimeout(timer); metadataRequest.current?.abort(); historyRequest.current?.abort(); detailRequest.current?.abort(); mutation.current?.abort(); decisionModal.current?.destroy(); deleteModal.current?.destroy(); };
   }, [readMetadata]);
+  useLayoutEffect(() => {
+    const element = workspaceElement.current;
+    if (!element || compact) return;
+    setWorkspaceWidth(element.clientWidth);
+    const observer = new ResizeObserver(([entry]) => setWorkspaceWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [compact]);
   useEffect(() => {
     const timer = window.setTimeout(() => { void readHistory(); }, 0);
     return () => { window.clearTimeout(timer); historyRequest.current?.abort(); historyRequest.current = null; };
@@ -298,16 +352,16 @@ export default function AI() {
     const timer = window.setTimeout(() => { setDetailError(null); setPrompt(''); void readTask(); }, 0);
     return () => { window.clearTimeout(timer); detailRequest.current?.abort(); detailRequest.current = null; decisionModal.current?.destroy(); decisionModal.current = null; };
   }, [taskId, readTask]);
-  usePolling(async () => { await Promise.all([readTask(), readHistory()]); }, 2000, { leading: false, enabled: (!!taskId && detailError !== 'selectedMissing' && (!currentTask || activeStatuses.includes(currentTask.status))) || rows.some(task => activeStatuses.includes(task.status)) });
+  usePolling(async () => { await Promise.all([readTask(), readHistory()]); }, 2000, { leading: false, enabled: (!!taskId && detailError !== 'selectedMissing' && (!currentTask || activeStatuses.includes(currentTask.status))) || activeTasks.length > 0 });
   const refreshRef = useRef({ readTask, readHistory });
   useEffect(() => { refreshRef.current = { readTask, readHistory }; }, [readTask, readHistory]);
   const selectTask = (id: string) => { if (!submitting) { setParams({ task: id }); setHistoryOpen(false); } };
-  const freshTask = () => {
+  const freshTask = (source?: AITask, replace = false) => {
     if (submitting) return;
     setHistoryOpen(false); setPrompt(''); setApprovalMode('standard'); setSkillIds([]); setPluginIds([]);
-    const scope = currentTask ? currentTask.scope || 'server' : selectedScope;
-    const target = currentTask?.server_id || serverId;
-    setParams(scope === 'fleet' ? {} : target ? { server: target } : { scope: 'server' });
+    const scope = source ? isFleetTask(source) ? 'fleet' : 'server' : selectedScope;
+    const target = source?.server_id || serverId;
+    setParams(scope === 'fleet' ? {} : target ? { server: target } : { scope: 'server' }, { replace });
   };
   const selectScope = (scope: AITaskScope) => {
     if (submitting || uncertain || taskId) return;
@@ -337,14 +391,14 @@ export default function AI() {
     followConversation.current = true;
     readingDetails.current = false;
     const controller = new AbortController(); mutation.current = controller;
-    // A read started before the submission must not restore a completed task
-    // over the newer queued/running response.
+    // Discard reads that started before the submission changed the task state.
     detailRequest.current?.abort(); detailRequest.current = null;
+    historyRequest.current?.abort(); historyRequest.current = null;
     try {
       const response = value.taskId ? await aiApi.message(value.taskId, { message: value.prompt, request_id: value.request_id, approval_mode: value.approval_mode }, controller.signal)
         : await aiApi.createTask({ scope: value.scope, server_id: value.server_id, provider_id: value.provider_id, prompt: value.prompt, request_id: value.request_id, approval_mode: value.approval_mode, skill_ids: value.skill_ids, plugin_ids: value.plugin_ids } satisfies AITaskInput, controller.signal);
       if (!mounted.current || controller.signal.aborted) return;
-      clearUncertain(value.workspace); setPage({ cursor: '', previous: [] });
+      clearUncertain(value.workspace); setPage(firstHistoryPage);
       if (value.taskId) setConversationModes(previous => {
         const next = { ...previous }; delete next[response.data.id]; return next;
       });
@@ -370,26 +424,57 @@ export default function AI() {
       }
     }
   };
-  const act = async (task: string, operation: (signal: AbortSignal) => Promise<unknown>, success?: string) => {
-    if (mutation.current || selectedTask.current !== task) return false;
+  const act = async (operation: (signal: AbortSignal) => Promise<unknown>, success: string) => {
+    if (mutation.current || !mounted.current) return false;
     const controller = new AbortController(); mutation.current = controller; setActionBusy(true);
     detailRequest.current?.abort(); detailRequest.current = null;
-    try { await operation(controller.signal); if (!mounted.current || controller.signal.aborted) return false; if (success) message.success(success); return true; }
+    historyRequest.current?.abort(); historyRequest.current = null;
+    try { await operation(controller.signal); if (!mounted.current || controller.signal.aborted) return false; message.success(success); return true; }
     catch (error) { if (!controller.signal.aborted && mounted.current) message.error(apiError(error, t('operationFailed'))); return false; }
-    finally { if (mutation.current === controller) mutation.current = null; if (mounted.current) { setActionBusy(false); await refreshRef.current.readTask(); await refreshRef.current.readHistory(); } }
+    finally { if (mutation.current === controller) mutation.current = null; if (mounted.current) { setActionBusy(false); await Promise.all([refreshRef.current.readTask(), refreshRef.current.readHistory()]); } }
   };
   const decide = (action: AIAction, decision: 'approve' | 'reject') => {
     if (!currentTask || currentTask.status !== 'awaiting_approval' || !action.requires_approval || action.status !== 'pending' || actionBusy || decisionModal.current) return;
     const task = currentTask;
     if (decision === 'approve') {
-      void act(task.id, signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'));
+      void act(signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'));
       return;
     }
     decisionModal.current = modal.confirm({ title: t('rejectTitle'), width: 660,
       className: 'ai-approval-modal', okText: t('reject'), okButtonProps: { danger: true },
       content: <div><Typography.Paragraph>{t('confirmHint', { server: task.scope === 'fleet' ? t('fleetTarget') : task.server_name })}</Typography.Paragraph><strong>{action.summary}</strong><pre className="ai-command">{action.command}</pre><pre className="ai-arguments-preview">{argumentsText(action)}</pre><Typography.Text type="warning">{action.risk_reason}</Typography.Text></div>,
       afterClose: () => { decisionModal.current = null; },
-      onOk: async () => { if (!await act(task.id, signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'))) throw new Error('decision not saved'); },
+      onOk: async () => { if (selectedTask.current === task.id && !await act(signal => aiApi.decide(task.id, action.id, decision, signal), t('decisionSaved'))) throw new Error('decision not saved'); },
+    });
+  };
+  const removeHistoryRow = (id: string) => setHistory(previous => previous && ({ ...previous, tasks: previous.tasks.filter(task => task.id !== id) }));
+  const archiveConversation = (task: AITask) => {
+    const archived = !task.archived_at;
+    return act(async signal => {
+      const response = await aiApi.archive(task.id, archived, signal);
+      if (signal.aborted) return;
+      setDetail(previous => previous?.task.id === task.id ? { ...previous, task: response.data } : previous);
+      removeHistoryRow(task.id);
+    }, t(archived ? 'conversationArchived' : 'conversationRestored'));
+  };
+  const confirmDelete = (task: AITask) => {
+    if (deleteModal.current || mutation.current) return;
+    deleteModal.current = modal.confirm({
+      title: t('deleteConversation'), content: t('deleteConversationHint'), okText: t('delete'), cancelText: t('cancel'), okButtonProps: { danger: true },
+      afterClose: () => { deleteModal.current = null; },
+      onOk: async () => {
+        if (!await act(async signal => {
+          await aiApi.deleteTask(task.id, signal);
+          if (signal.aborted) return;
+          removeHistoryRow(task.id);
+          clearUncertain(`task:${task.id}`);
+          setConversationModes(previous => {
+            const next = { ...previous }; delete next[task.id]; return next;
+          });
+          setDetail(previous => previous?.task.id === task.id ? null : previous);
+          if (selectedTask.current === task.id) freshTask(task, true);
+        }, t('conversationDeleted'))) throw new Error('delete failed');
+      },
     });
   };
   const turns = useMemo(() => current ? conversationTurns(current) : [], [current]);
@@ -418,18 +503,67 @@ export default function AI() {
     followConversation.current = true;
     readingDetails.current = false;
   }, [current, turns]);
-  const historyPanel = <aside className="ai-sidebar" aria-label={t('history')}><header><span><HistoryOutlined />{t('history')}</span><Button type="text" size="small" icon={<PlusOutlined />} aria-label={t('newTask')} disabled={submitting} onClick={freshTask} /></header>
+  const renderHistoryRow = (task: AITask, active = false) => <div className="ai-history-row" key={task.id}>
+    <button type="button" className={`ai-history-item${task.id === taskId ? ' selected' : ''}`} aria-current={task.id === taskId ? 'page' : undefined} disabled={submitting} onClick={() => selectTask(task.id)} title={task.prompt}>
+      <strong>{task.prompt}</strong>
+      {active && <span>{isFleetTask(task) ? t('fleetTarget') : task.server_name}</span>}
+      <footer><Tag color={statusColors[task.status]}>{t(task.status)}</Tag><time>{formatDate(task.created_at, i18n.language)}</time></footer>
+    </button>
+    {!active && <Dropdown trigger={['click']} menu={{
+      items: [
+        { key: 'archive', icon: task.archived_at ? <RollbackOutlined /> : <InboxOutlined />, label: t(task.archived_at ? 'restoreConversation' : 'archiveConversation') },
+        { key: 'delete', icon: <DeleteOutlined />, label: t('deleteConversation'), danger: true },
+      ],
+      onClick: ({ key }) => { if (key === 'archive') void archiveConversation(task); else confirmDelete(task); },
+    }}>
+      <Button className="ai-history-menu" size="small" type="text" icon={<MoreOutlined />} aria-label={t('conversationActions', { title: task.prompt })} disabled={actionBusy || submitting} />
+    </Dropdown>}
+  </div>;
+  const historyPanel = <aside id="ai-history-sidebar" className="ai-sidebar" aria-label={t('history')}><header><span><HistoryOutlined />{t('history')}</span><Button type="text" size="small" icon={<PlusOutlined />} aria-label={t('newTask')} disabled={submitting} onClick={() => freshTask(currentTask)} /></header>
         {historyError && <Alert type="warning" title={t('loadFailed')} action={<Button size="small" onClick={() => { void readHistory(); }}>{t('retry')}</Button>} />}
-        <div className="ai-history-list">{rows.map(task => <button key={task.id} type="button" className={`ai-history-item${task.id === taskId ? ' selected' : ''}`} aria-current={task.id === taskId ? 'page' : undefined} disabled={submitting} onClick={() => selectTask(task.id)}><strong>{task.prompt}</strong><span>{task.scope === 'fleet' ? t('fleetTarget') : task.server_name}</span><footer><Tag color={statusColors[task.status]}>{t(task.status)}</Tag><time>{formatDate(task.created_at, i18n.language)}</time></footer></button>)}{!rows.length && <div className="ai-history-empty"><HistoryOutlined /><span>{t('noHistory')}</span></div>}</div>
-        <div className="ai-history-paging"><Button size="small" disabled={!page.previous.length} onClick={() => setPage(value => ({ cursor: value.previous[value.previous.length - 1], previous: value.previous.slice(0, -1) }))}>{t('previous')}</Button><Button size="small" disabled={history?.page !== page || !history.next} onClick={() => { if (history?.next) setPage({ cursor: history.next, previous: [...page.previous, page.cursor] }); }}>{t('next')}</Button></div>
+        <div className="ai-history-list">
+          {!!activeTasks.length && <section className="ai-active-history" aria-labelledby="ai-active-history-heading">
+            <h3 id="ai-active-history-heading">{t('activeConversations')}</h3>
+            {activeTasks.map(task => renderHistoryRow(task, true))}
+          </section>}
+          <div className="ai-history-views" role="group" aria-label={t('history')}>
+            <button type="button" aria-pressed={page.view === 'history'} onClick={() => { if (page.view !== 'history') setPage(firstHistoryPage); }}>{t('conversationHistory')}</button>
+            <button type="button" aria-pressed={page.view === 'archived'} onClick={() => { if (page.view !== 'archived') setPage({ ...firstHistoryPage, view: 'archived' }); }}>{t('archivedConversations')}</button>
+          </div>
+          {groupedHistory.map(group => <details className="ai-history-group" key={group.key} open>
+            <summary>{group.fleet ? <DashboardOutlined /> : <CloudServerOutlined />}<span title={group.name}>{group.name}</span></summary>
+            {group.tasks.map(task => renderHistoryRow(task))}
+          </details>)}
+          {historyPage && !groupedHistory.length && <div className="ai-history-empty"><span>{t(page.view === 'archived' ? 'noArchivedConversations' : 'noHistory')}</span></div>}
+        </div>
+        <div className="ai-history-paging"><Button size="small" disabled={!page.previous.length} onClick={() => setPage(value => ({ ...value, cursor: value.previous[value.previous.length - 1], previous: value.previous.slice(0, -1) }))}>{t('previous')}</Button><Button size="small" disabled={!historyPage?.next} onClick={() => { if (historyPage?.next) setPage({ ...page, cursor: historyPage.next, previous: [...page.previous, page.cursor] }); }}>{t('next')}</Button></div>
       </aside>;
   return <div className="ai-page">
     <div className="page-heading ai-page-heading"><span className="ai-page-icon" aria-hidden="true"><RobotOutlined /></span><div><Typography.Text className="eyebrow">{t('eyebrow')}</Typography.Text><Typography.Title level={2}>{t('title')}</Typography.Title><Typography.Text type="secondary">{t('description')}</Typography.Text></div><Space className="ai-heading-actions" wrap><Button aria-label={t('extensions')} icon={<ApiOutlined />} onClick={() => setExtensionsOpen(true)}>{t('extensions')}</Button><Button aria-label={t('providers')} icon={<SettingOutlined />} onClick={() => setSettings(true)}>{t('providers')}</Button></Space></div>
     {loadError && <Alert type="error" showIcon title={t('loadFailed')} action={<Button size="small" onClick={() => { void readMetadata(); }}>{t('retry')}</Button>} />}
-    <div className="ai-workspace">
-      {compact ? <><div className="ai-mobile-toolbar"><Button type="text" icon={<HistoryOutlined />} aria-label={t('history')} onClick={() => setHistoryOpen(true)}>{t('history')}</Button><Button type="text" icon={<PlusOutlined />} aria-label={t('newTask')} disabled={submitting} onClick={freshTask}>{t('newTask')}</Button></div><Drawer open={historyOpen} title={t('history')} placement="left" width="min(320px, calc(100vw - 32px))" className="ai-history-drawer" onClose={() => setHistoryOpen(false)}>{historyPanel}</Drawer></> : historyPanel}
+    <div className={`ai-workspace${resizing && !compact ? ' ai-resizing' : ''}`} ref={workspaceElement} style={{ '--ai-sidebar-width': `${sidebarWidth}px`, '--ai-splitter-width': `${splitterWidth}px` } as CSSProperties}>
+      {compact ? <><div className="ai-mobile-toolbar"><Button type="text" icon={<HistoryOutlined />} aria-label={t('history')} onClick={() => setHistoryOpen(true)}>{t('history')}</Button><Button type="text" icon={<PlusOutlined />} aria-label={t('newTask')} disabled={submitting} onClick={() => freshTask(currentTask)}>{t('newTask')}</Button></div><Drawer open={historyOpen} title={t('history')} placement="left" width="min(320px, calc(100vw - 32px))" className="ai-history-drawer" onClose={() => setHistoryOpen(false)}>{historyPanel}</Drawer></> :
+        <>{historyPanel}<div className="ai-sidebar-splitter" role="separator" aria-label={t('resizeHistory')} aria-controls="ai-history-sidebar" aria-orientation="vertical"
+          aria-valuemin={minSidebarWidth} aria-valuemax={availableSidebarWidth} aria-valuenow={sidebarWidth} tabIndex={0}
+          onPointerDown={event => {
+            if (!event.isPrimary || event.button !== 0) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { x: event.clientX, width: sidebarWidth };
+            setResizing(true);
+          }}
+          onPointerMove={event => {
+            if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) resizeSidebar(drag.current.width + event.clientX - drag.current.x);
+          }}
+          onLostPointerCapture={() => { drag.current = null; setResizing(false); }}
+          onKeyDown={event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            if (event.key === 'Home') resizeSidebar(minSidebarWidth);
+            else if (event.key === 'End') resizeSidebar(availableSidebarWidth);
+            else resizeSidebar(sidebarWidth + (event.key === 'ArrowLeft' ? -16 : 16));
+          }} /></>}
       <section className="ai-conversation" aria-label={t('title')}>
-        {currentTask ? <header className="ai-task-header"><div><span className="ai-task-server">{currentTask.scope === 'fleet' ? <DashboardOutlined /> : <CloudServerOutlined />}{currentTask.scope === 'fleet' ? t('fleetTarget') : currentTask.server_name}{currentTask.scope !== 'fleet' && <Tag>{currentTask.server_type}</Tag>}</span><small>{currentTask.provider_name} · {currentTask.model}</small><div className="ai-task-capabilities"><Tag className={`ai-mode-tag ai-mode-${currentTask.approval_mode || 'standard'}`} icon={<SafetyCertificateOutlined />}>{t(`mode_${currentTask.approval_mode || 'standard'}`)}</Tag><Link className="ai-panel-link" to="/alerts"><BellOutlined aria-hidden="true" />{t('openAlerts')}</Link>{currentTask.skills?.map(skill => <Tag key={skill.id}>Skill · {skill.name}</Tag>)}{currentTask.plugins?.map(plugin => <Tag key={plugin.id}>MCP · {plugin.name}</Tag>)}</div></div><Space wrap><Tag color={statusColors[currentTask.status]}>{t(currentTask.status)}</Tag><Button type="text" icon={<ReloadOutlined />} aria-label={t('refresh')} onClick={() => { void readTask(); }} />{canCancel && <Button danger icon={<StopOutlined />} aria-label={t('cancelTask')} disabled={actionBusy || submitting} onClick={() => { void act(currentTask.id, signal => aiApi.cancel(currentTask.id, signal), t('cancelRequested')); }}>{t('cancelTask')}</Button>}</Space></header> : null}
+        {currentTask ? <header className="ai-task-header"><div><span className="ai-task-server">{isFleetTask(currentTask) ? <DashboardOutlined /> : <CloudServerOutlined />}{isFleetTask(currentTask) ? t('fleetTarget') : currentTask.server_name}{!isFleetTask(currentTask) && <Tag>{currentTask.server_type}</Tag>}</span><small>{currentTask.provider_name} · {currentTask.model}</small><div className="ai-task-capabilities"><Tag className={`ai-mode-tag ai-mode-${currentTask.approval_mode || 'standard'}`} icon={<SafetyCertificateOutlined />}>{t(`mode_${currentTask.approval_mode || 'standard'}`)}</Tag><Link className="ai-panel-link" to="/alerts"><BellOutlined aria-hidden="true" />{t('openAlerts')}</Link>{currentTask.skills?.map(skill => <Tag key={skill.id}>Skill · {skill.name}</Tag>)}{currentTask.plugins?.map(plugin => <Tag key={plugin.id}>MCP · {plugin.name}</Tag>)}</div></div><Space wrap><Tag color={statusColors[currentTask.status]}>{t(currentTask.status)}</Tag><Button type="text" icon={<ReloadOutlined />} aria-label={t('refresh')} onClick={() => { void readTask(); void readHistory(); }} />{canCancel && <Button danger icon={<StopOutlined />} aria-label={t('cancelTask')} disabled={actionBusy || submitting} onClick={() => { void act(signal => aiApi.cancel(currentTask.id, signal), t('cancelRequested')); }}>{t('cancelTask')}</Button>}</Space></header> : null}
         <div className="ai-conversation-body" ref={conversationBody} role="region" aria-label={t('conversation')} tabIndex={0} onWheel={() => { readingDetails.current = false; }} onTouchMove={() => { readingDetails.current = false; }} onKeyDown={event => {
           if (['Home', 'End', 'PageUp', 'PageDown', 'ArrowUp', 'ArrowDown'].includes(event.key)) readingDetails.current = false;
         }} onScroll={event => {
@@ -463,7 +597,7 @@ export default function AI() {
         </div>
         {currentTask && <div className="ai-task-usage"><span>{t('tokens')}: {t('inputTokens')} {currentTask.prompt_tokens.toLocaleString(i18n.language)} · {t('outputTokens')} {currentTask.completion_tokens.toLocaleString(i18n.language)}</span><span>{t('updated', { time: formatTime(currentTask.updated_at, i18n.language) })}</span></div>}
         <div className="ai-composer">
-          {uncertain && <Alert type="warning" showIcon title={t('submitUncertain')} action={<Button disabled={submitting} loading={submitting} aria-label={t('retrySubmission')} onClick={() => { void send(uncertain); }}>{t('retrySubmission')}</Button>} />}
+          {uncertain && !currentTask?.archived_at && <Alert type="warning" showIcon title={t('submitUncertain')} action={<Button disabled={submitting || actionBusy} loading={submitting} aria-label={t('retrySubmission')} onClick={() => { void send(uncertain); }}>{t('retrySubmission')}</Button>} />}
           {(!taskId || canFollowup) ? <><Input.TextArea aria-label={t('taskPrompt')} aria-describedby="ai-send-shortcut" value={uncertain?.prompt ?? prompt} onChange={event => setPrompt(event.target.value)} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={event => {
             if (event.key !== 'Enter' || event.shiftKey || event.altKey || event.ctrlKey || event.metaKey || composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();
@@ -482,7 +616,9 @@ export default function AI() {
             <Button type="primary" icon={<SendOutlined />} aria-label={t(taskId ? 'followup' : 'submit')} aria-busy={submitting} loading={submitting} disabled={submitting || actionBusy || !!uncertain || !prompt.trim() || (!taskId && ((selectedScope === 'server' && !chosenServer) || !chosenProvider?.enabled || !chosenProvider.has_api_key || extensionsUnavailable))} onClick={() => { void send(); }}>{t(taskId ? 'followup' : 'submit')}</Button>
           </div>
           <p className={`ai-mode-explanation${selectedMode === 'automatic' ? ' automatic' : ''}`}>{t(`modeHint_${selectedMode}`)}</p>
-          <p className="ai-share-hint"><SafetyCertificateOutlined />{currentTask ? t(currentTask.scope === 'fleet' ? 'shareFleetSelected' : 'shareSelected', { server: currentTask.server_name, provider: currentTask.provider_name }) : selectedScope === 'fleet' && chosenProvider ? t('shareFleetSelected', { provider: chosenProvider.name }) : chosenServer && chosenProvider ? t('shareSelected', { server: chosenServer.name, provider: chosenProvider.name }) : t('shareHint')}</p></> : currentTask ? <p className="ai-composer-state">{t(activeStatuses.includes(currentTask.status) ? currentTask.status === 'awaiting_input' ? 'waiting' : 'working' : 'readOnly')}</p> : null}
+          <p className="ai-share-hint"><SafetyCertificateOutlined />{currentTask ? t(isFleetTask(currentTask) ? 'shareFleetSelected' : 'shareSelected', { server: currentTask.server_name, provider: currentTask.provider_name }) : selectedScope === 'fleet' && chosenProvider ? t('shareFleetSelected', { provider: chosenProvider.name }) : chosenServer && chosenProvider ? t('shareSelected', { server: chosenServer.name, provider: chosenProvider.name }) : t('shareHint')}</p></> : currentTask?.archived_at ?
+            <Alert type="info" showIcon title={t('archivedConversationHint')} action={<Button size="small" disabled={actionBusy || submitting} onClick={() => { void archiveConversation(currentTask); }}>{t('restoreConversation')}</Button>} />
+            : currentTask ? <p className="ai-composer-state">{t(activeStatuses.includes(currentTask.status) ? currentTask.status === 'awaiting_input' ? 'waiting' : 'working' : 'readOnly')}</p> : null}
           <small className="ai-background-note">{t('leaveHint')}{currentTask && canCancel ? ` ${t('cancelHint')}` : ''}</small>
         </div>
       </section>

@@ -15,9 +15,11 @@ export interface AIProvider {
 }
 export interface AIProviderInput { name: string; kind: AIProviderKind; base_url: string; model: string; api_key: string; enabled: boolean; expected_updated_at?: string }
 export type AITaskStatus = 'queued' | 'running' | 'awaiting_approval' | 'awaiting_input' | 'completed' | 'failed' | 'cancel_requested' | 'canceled' | 'interrupted';
+export type AITaskHistoryView = 'history' | 'archived';
 export interface AITask {
   id: string; scope?: AITaskScope; server_id: string; server_name: string; server_type: string; provider_id: string; provider_name: string; model: string;
   prompt: string; status: AITaskStatus; error: string; created_at: string; updated_at: string; prompt_tokens: number; completion_tokens: number;
+  archived_at?: string;
   approval_mode?: AIApprovalMode; initial_approval_mode?: AIApprovalMode; skills?: Array<{ id: string; name: string }>; plugins?: Array<{ id: string; name: string }>;
 }
 export interface AIEvent { id: number; kind: 'user' | 'assistant' | 'system' | 'tool'; content: string; created_at: string; action_id?: string; phase?: 'progress' | 'final' }
@@ -46,8 +48,10 @@ export const aiApi = {
   updateProvider: (id: string, value: AIProviderInput, signal?: AbortSignal) => client.put<AIProvider>(`/ai/providers/${encodeURIComponent(id)}`, value, { signal, timeout: 20000 }),
   deleteProvider: (id: string, signal?: AbortSignal) => client.delete(`/ai/providers/${encodeURIComponent(id)}`, { signal }),
   testProvider: (id: string, signal?: AbortSignal) => client.post<{ ok: boolean; message?: string; model?: string }>(`/ai/providers/${encodeURIComponent(id)}/test`, undefined, { signal, timeout: 100000 }),
-  tasks: (before = '', signal?: AbortSignal) => client.get<{ tasks: AITask[]; next_cursor?: string }>('/ai/tasks', { params: { limit: 30, before: before || undefined }, signal }),
+  tasks: (view: AITaskHistoryView, before: string, signal?: AbortSignal) => client.get<{ tasks: AITask[]; active_tasks: AITask[]; next_cursor?: string }>('/ai/tasks', { params: { view, limit: 30, before: before || undefined }, signal }),
   task: (id: string, signal?: AbortSignal) => client.get<AITaskDetail>(`/ai/tasks/${encodeURIComponent(id)}`, { signal }),
+  archive: (id: string, archived: boolean, signal?: AbortSignal) => client.patch<AITask>(`/ai/tasks/${encodeURIComponent(id)}/archive`, { archived }, { signal }),
+  deleteTask: (id: string, signal?: AbortSignal) => client.delete(`/ai/tasks/${encodeURIComponent(id)}`, { signal }),
   createTask: (value: AITaskInput, signal?: AbortSignal) => client.post<AITask>('/ai/tasks', value, { signal, timeout: 30000 }),
   message: (id: string, value: { message: string; request_id: string; approval_mode?: AIApprovalMode }, signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/messages`, value, { signal, timeout: 30000 }),
   cancel: (id: string, signal?: AbortSignal) => client.post<AITask>(`/ai/tasks/${encodeURIComponent(id)}/cancel`, undefined, { signal }),

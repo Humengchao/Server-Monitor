@@ -81,3 +81,5 @@ ALTER TABLE ai_task_messages ADD COLUMN IF NOT EXISTS message_hash TEXT NOT NULL
 ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS approval_mode TEXT NOT NULL DEFAULT 'standard' CHECK (approval_mode IN ('readonly','standard','automatic'));
 ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS initial_approval_mode TEXT CHECK (initial_approval_mode IN ('readonly','standard','automatic'));
 ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS options JSONB NOT NULL DEFAULT '{}';
+ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ;
+ALTER TABLE ai_tasks ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;

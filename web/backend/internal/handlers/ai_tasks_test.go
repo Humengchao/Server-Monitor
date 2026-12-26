@@ -61,7 +61,7 @@ func TestAITaskHTTPScopesOwnerAndRejectsDecisionOverrides(t *testing.T) {
 	for _, op := range []struct {
 		method, path string
 		body         any
-	}{{"GET", path, nil}, {"POST", path + "/cancel", nil}, {"POST", path + "/messages", map[string]any{"message": "followup", "request_id": uuid.New()}}, {"POST", path + "/actions/" + uuid.NewString() + "/decision", map[string]string{"decision": "approve"}}} {
+	}{{"GET", path, nil}, {"POST", path + "/cancel", nil}, {"POST", path + "/messages", map[string]any{"message": "followup", "request_id": uuid.New()}}, {"POST", path + "/actions/" + uuid.NewString() + "/decision", map[string]string{"decision": "approve"}}, {"PATCH", path + "/archive", map[string]bool{"archived": true}}, {"DELETE", path, nil}} {
 		response := request(foreign, op.method, op.path, op.body)
 		if response.Code != 404 {
 			t.Fatalf("foreign %s: %d %s", op.path, response.Code, response.Body)
@@ -101,6 +101,29 @@ func TestAITaskHTTPScopesOwnerAndRejectsDecisionOverrides(t *testing.T) {
 		if response.Code != 409 || !strings.Contains(response.Body.String(), "start a new task") {
 			t.Fatalf("%s limit: %d %s", exhausted, response.Code, response.Body)
 		}
+	}
+	archive := request(owner, "PATCH", path+"/archive", map[string]bool{"archived": true})
+	if archive.Code != 200 || !strings.Contains(archive.Body.String(), `"archived_at":`) {
+		t.Fatal("archive", archive.Code, archive.Body)
+	}
+	archived := request(owner, "GET", "/api/ai/tasks?view=archived", nil)
+	if archived.Code != 200 || !strings.Contains(archived.Body.String(), task.ID.String()) {
+		t.Fatal("archived list", archived.Code, archived.Body)
+	}
+	message := request(owner, "POST", path+"/messages", map[string]any{"request_id": uuid.New(), "message": "continue"})
+	if message.Code != 409 || !strings.Contains(message.Body.String(), models.ErrAITaskArchived.Error()) {
+		t.Fatal("continue archived", message.Code, message.Body)
+	}
+	restore := request(owner, "PATCH", path+"/archive", map[string]bool{"archived": false})
+	if restore.Code != 200 || strings.Contains(restore.Body.String(), `"archived_at":`) {
+		t.Fatal("restore", restore.Code, restore.Body)
+	}
+	deleted := request(owner, "DELETE", path, nil)
+	if deleted.Code != 204 {
+		t.Fatal("delete", deleted.Code, deleted.Body)
+	}
+	if missing := request(owner, "GET", path, nil); missing.Code != 404 {
+		t.Fatal("deleted task is accessible", missing.Code, missing.Body)
 	}
 }
 
